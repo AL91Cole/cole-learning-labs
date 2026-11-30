@@ -275,5 +275,9 @@ test('several messages travel in one run: each has its own events and outcome, a
   // A message without both ends is not sent; removing a message leaves a single packet.
   b.do('add-test'); assert.equal(b.send().others.length, 1);
   b.do('remove-test', {test:'t2'}); b.do('remove-test', {test:'t1'});
+  // Message 1 loses its destination while message 2 is complete: the complete one is sent as message 1.
+  const lost = bench({start:'build', starter:'booth-router'}); lost.do('add-test'); lost.do('select-source', {id:'d1', test:'t1'}); lost.do('select-target', {id:'d3', test:'t1'}); lost.do('remove-device', {id:'d5'});
+  assert.equal(lost.layout.target, ''); const kept = lost.send();
+  assert.deepEqual([kept.outcome.delivered, lost.layout.target, lost.layout.tests[0].target, kept.others.length], [true, 'd3', '', 0]); assert.match(lost.last.message, /a complete message took its place/u);
   const single = b.send(); assert.deepEqual(single.others, []); assert.match(b.last.message, /^Packet 5 sent\./u); assert.equal(b.html().includes('Other messages in this run'), false);
 });

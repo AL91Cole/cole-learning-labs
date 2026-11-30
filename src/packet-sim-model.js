@@ -312,6 +312,10 @@ export function applyPacketSimAction(layoutState, simState, action, value) {
       const run = simulatePacket({...layout, source:pair.source, target:pair.target}, sim.net), near = devices.has(pair.source) ? reach(pair.source) : new Set(), online = near.size > 1;
       return {run, facts:{...run.facts, targetType:devices.get(pair.target)?.type || '', routerCut:hasRouter && ![...near].some(id => devices.get(id).type === 'router'), sourceOnline:online, sourceOffline:!online, dnsWorks:!!table.nameServer && table.table.get(pair.source)?.dns === table.table.get(table.nameServer.id)?.ip}};
     };
+    // If message 1 has lost an end but another message is complete, that one becomes message 1 so the run still goes.
+    const ready = pair => !!pair.source && !!pair.target && pair.source !== pair.target;
+    let promoted = '';
+    if (!ready(layout)) {const spare = layout.tests.find(ready); if (spare) {edit('promote-test', {test:spare.id}); promoted = ' Message 1 had no sender or destination, so a complete message took its place.';}}
     const main = packet(layout);
     if (!main.run.events.length) return result(layout, sim, main.run.outcome.reason, 'warning');
     // Every other message with both ends chosen travels in the same run, through the same network.
@@ -322,7 +326,7 @@ export function applyPacketSimAction(layoutState, simState, action, value) {
       sim.log = [...sim.log, {...sent.facts, n:sim.runs}].slice(-60);
       if (sent.run.outcome.goal && !sim.goals.includes(sent.run.outcome.goal)) sim.goals = SIM_GOALS.map(goal => goal.id).filter(id => id === sent.run.outcome.goal || sim.goals.includes(id));
     }
-    return result(layout, sim, (others.length ? 'Run ' + sim.runs + ': ' + (others.length + 1) + ' messages sent together. Message 1, step' : 'Packet ' + sim.runs + ' sent. Step') + ' 1 of ' + main.run.events.length + ': ' + main.run.events[0].title + '.', 'info');
+    return result(layout, sim, (others.length ? 'Run ' + sim.runs + ': ' + (others.length + 1) + ' messages sent together. Message 1, step' : 'Packet ' + sim.runs + ' sent. Step') + ' 1 of ' + main.run.events.length + ': ' + main.run.events[0].title + '.' + promoted, 'info');
   }
   if (!sim.run) return result(layout, sim, 'Send a packet first.', 'warning');
   const last = sim.run.events.length - 1;
