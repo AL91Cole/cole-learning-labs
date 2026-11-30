@@ -234,7 +234,7 @@ export function simulatePacket(layoutState, netState) {
 /** What must be the same for an old run to still count as current evidence. */
 export function simSignature(layoutState, netState) {
   const {layout, net} = simAddressing(layoutState, netState);
-  return JSON.stringify([layout.devices.map(device => [device.id, device.type, device.powered]), layout.links.map(link => [link.from, link.fromPort, link.to, link.toPort]), layout.source, layout.target, net.hosts, net.wifi, net.policy, net.test, net.ttl]);
+  return JSON.stringify([layout.devices.map(device => [device.id, device.type, device.powered]), layout.links.map(link => [link.from, link.fromPort, link.to, link.toPort]), layout.source, layout.target, layout.tests.map(item => [item.source, item.target]), net.hosts, net.wifi, net.policy, net.test, net.ttl]);
 }
 
 const device = (id, type, label, x, y) => ({id, type, label, x, y, powered:true});
@@ -280,7 +280,7 @@ export function applyPacketSimAction(layoutState, simState, action, value) {
   const edit = (name, payload) => {const change = applyNetworkStudioAction(layout, name, payload); layout = change.state; sim.net = normalizeSimNet(sim.net, layout); return change;};
   const settle = message => {const stale = sim.run && sim.run.signature !== simSignature(layout, sim.net); return result(layout, sim, message + (stale ? ' Your last run is now previous evidence. Send a fresh packet.' : ''));};
   if (action === 'starter') {const next = initialPacketSim({start:'build', starter:value, from:sim.from}), starter = simStarter(value); if (!starter) return result(layout, sim, 'Choose a listed starter.', 'warning'); layout = normalizeNetworkStudioState(starter.layout()); next.net = normalizeSimNet(next.net, layout); return result(layout, next, starter.title + ' opened. Every part of it can be changed.');}
-  if (['add-device', 'remove-device', 'move-device', 'connect', 'disconnect', 'power-device', 'select-source', 'select-target'].includes(action)) {const change = edit(action, value); if (action === 'add-device' && change.changed) sim.selected = layout.devices.at(-1).id; return settle(change.message);}
+  if (['add-device', 'remove-device', 'move-device', 'connect', 'disconnect', 'power-device', 'select-source', 'select-target', 'add-test', 'remove-test', 'promote-test'].includes(action)) {const change = edit(action, value); if (action === 'add-device' && change.changed) sim.selected = layout.devices.at(-1).id; return settle(change.message);}
   if (action === 'select') {if (layout.devices.some(item => item.id === value)) sim.selected = value; return result(layout, sim, 'Selected ' + (layout.devices.find(item => item.id === value)?.label || 'nothing') + '.');}
   if (action === 'wifi') {
     const pc = layout.devices.find(item => item.id === value?.id && item.type === 'pc'), ap = layout.devices.find(item => item.id === value?.ap && item.type === 'access-point');
@@ -305,15 +305,24 @@ export function applyPacketSimAction(layoutState, simState, action, value) {
   if (action === 'predict') {if (!SIM_GUIDE_PREDICTIONS.some(([id]) => id === value)) return result(layout, sim, 'Choose a listed prediction.', 'warning'); sim.predict = value; return result(layout, sim, 'Prediction noted. Now send the packet.');}
   if (action === 'hint') {sim.hints += 1; return result(layout, sim, 'Hint shown. Hints and retries carry no penalty.');}
   if (action === 'send') {
-    const run = simulatePacket(layout, sim.net), table = simAddressing(layout, sim.net), devices = new Map(layout.devices.map(item => [item.id, item])), src = devices.get(layout.source);
-    if (!run.events.length) return result(layout, sim, run.outcome.reason, 'warning');
+    const table = simAddressing(layout, sim.net), devices = new Map(layout.devices.map(item => [item.id, item])), hasRouter = layout.devices.some(item => item.type === 'router');
     const reach = id => {const seen = new Set([id]), queue = [id]; for (const at of queue) for (const link of [...layout.links, ...Object.entries(sim.net.wifi).map(([from, to]) => ({from, to}))]) {const next = link.from === at ? link.to : link.to === at ? link.from : null; if (next && !seen.has(next) && devices.get(next).powered && devices.get(at).powered) {seen.add(next); if (isBridge(devices.get(next))) queue.push(next);}} return seen;};
-    const near = src ? reach(src.id) : new Set(), hasRouter = layout.devices.some(item => item.type === 'router'), online = near.size > 1;
+    // One packet for one sender and destination, with the facts the evidence checks read.
+    const packet = pair => {
+      const run = simulatePacket({...layout, source:pair.source, target:pair.target}, sim.net), near = devices.has(pair.source) ? reach(pair.source) : new Set(), online = near.size > 1;
+      return {run, facts:{...run.facts, targetType:devices.get(pair.target)?.type || '', routerCut:hasRouter && ![...near].some(id => devices.get(id).type === 'router'), sourceOnline:online, sourceOffline:!online, dnsWorks:!!table.nameServer && table.table.get(pair.source)?.dns === table.table.get(table.nameServer.id)?.ip}};
+    };
+    const main = packet(layout);
+    if (!main.run.events.length) return result(layout, sim, main.run.outcome.reason, 'warning');
+    // Every other message with both ends chosen travels in the same run, through the same network.
+    const others = layout.tests.map((item, index) => ({...item, n:index + 2})).filter(item => item.source && item.target && item.source !== item.target).map(item => ({item, sent:packet(item)})).filter(entry => entry.sent.run.events.length);
     if (sim.run && sim.run.signature !== simSignature(layout, sim.net)) sim.previous = sim.run;
-    sim.runs += 1; sim.run = {n:sim.runs, signature:simSignature(layout, sim.net), events:run.events, outcome:run.outcome}; sim.step = 0;
-    sim.log = [...sim.log, {...run.facts, n:sim.runs, targetType:devices.get(layout.target)?.type || '', routerCut:hasRouter && ![...near].some(id => devices.get(id).type === 'router'), sourceOnline:online, sourceOffline:!online, dnsWorks:!!table.nameServer && table.table.get(layout.source)?.dns === table.table.get(table.nameServer.id)?.ip}].slice(-60);
-    if (run.outcome.goal && !sim.goals.includes(run.outcome.goal)) sim.goals = SIM_GOALS.map(goal => goal.id).filter(id => id === run.outcome.goal || sim.goals.includes(id));
-    return result(layout, sim, 'Packet ' + sim.runs + ' sent. Step 1 of ' + run.events.length + ': ' + run.events[0].title + '.', 'info');
+    sim.runs += 1; sim.run = {n:sim.runs, signature:simSignature(layout, sim.net), events:main.run.events, outcome:main.run.outcome, others:others.map(({item, sent}) => ({n:item.n, id:item.id, source:item.source, target:item.target, events:sent.run.events, outcome:sent.run.outcome}))}; sim.step = 0;
+    for (const sent of [main, ...others.map(entry => entry.sent)]) {
+      sim.log = [...sim.log, {...sent.facts, n:sim.runs}].slice(-60);
+      if (sent.run.outcome.goal && !sim.goals.includes(sent.run.outcome.goal)) sim.goals = SIM_GOALS.map(goal => goal.id).filter(id => id === sent.run.outcome.goal || sim.goals.includes(id));
+    }
+    return result(layout, sim, (others.length ? 'Run ' + sim.runs + ': ' + (others.length + 1) + ' messages sent together. Message 1, step' : 'Packet ' + sim.runs + ' sent. Step') + ' 1 of ' + main.run.events.length + ': ' + main.run.events[0].title + '.', 'info');
   }
   if (!sim.run) return result(layout, sim, 'Send a packet first.', 'warning');
   const last = sim.run.events.length - 1;
@@ -327,8 +336,15 @@ export function applyPacketSimAction(layoutState, simState, action, value) {
   const event = sim.run.events[sim.step];
   if (sim.show.details && event.changed.includes('frame') && sim.run.outcome.delivered) sim.inspected = true;
   const atEnd = sim.step === last;
-  return result(layout, sim, 'Step ' + (sim.step + 1) + ' of ' + sim.run.events.length + ': ' + event.title + '.' + (atEnd ? ' ' + sim.run.outcome.reason : ''), atEnd ? (sim.run.outcome.delivered ? 'success' : 'warning') : 'info');
+  const also = atEnd && sim.run.others?.length ? ' ' + sim.run.others.map(other => 'Message ' + other.n + ': ' + (other.outcome.delivered ? 'delivered.' : 'stopped at ' + (other.events.at(-1)?.label || 'the sender') + '.')).join(' ') : '';
+  return result(layout, sim, 'Step ' + (sim.step + 1) + ' of ' + sim.run.events.length + ': ' + event.title + '.' + (atEnd ? ' ' + sim.run.outcome.reason : '') + also, atEnd ? (sim.run.outcome.delivered ? 'success' : 'warning') : 'info');
 }
 /** Whether the run on screen still matches the build. A changed build keeps the run as previous evidence. */
 export const simRunIsCurrent = (layout, sim) => !!sim.run && sim.run.signature === simSignature(layout, sim.net);
 export const packetSimHasWork = sim => !!sim && (sim.runs > 0 || (Array.isArray(sim.goals) && sim.goals.length > 0));
+/** Where each other message of the run is while message 1 is at `step`. They finish together with message 1. */
+export function simOtherSteps(sim) {
+  const run = sim?.run; if (!run?.others?.length) return [];
+  const atEnd = sim.step >= run.events.length - 1;
+  return run.others.map(other => {const last = other.events.length - 1, index = atEnd ? last : Math.min(sim.step, last), event = other.events[index]; return {...other, index, event, stopped:index === last && !other.outcome.delivered, finished:index === last};});
+}
