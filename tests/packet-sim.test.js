@@ -237,3 +237,47 @@ test('practice isolation and release modes: the simulator keeps no record and wo
     assert.ok(entry.includes('Cable connected.') || built.chunks.some(item => Buffer.from(item.javascript).toString('utf8').includes('Cable connected.')), 'the layout model is real in this build, so free practice can edit a network');
   }
 });
+
+test('several messages travel in one run: each has its own events and outcome, and one change can stop only one of them', async () => {
+  const {simOtherSteps} = await import('../src/packet-sim-model.js');
+  const b = bench({start:'build', starter:'booth-router'});
+  assert.equal(b.html().includes('data-key="sim-add-test"'), true); assert.equal(bench({start:'guide'}).html().includes('sim-add-test'), false, 'the guided first packet stays one message');
+  b.do('add-test'); b.do('select-source', {id:'d1', test:'t1'}); b.do('select-target', {id:'d3', test:'t1'});
+  assert.deepEqual([b.layout.source, b.layout.target, b.layout.tests], ['d1', 'd5', [{id:'t1', source:'d1', target:'d3'}]]);
+  assert.match(b.html(), /Send all messages/u);
+  const run = b.send();
+  assert.match(b.last.message, /Run 1: 2 messages sent together\. Message 1, step 1 of 6/u);
+  assert.deepEqual([run.outcome.delivered, run.others.length, run.others[0].n, run.others[0].outcome.delivered], [true, 1, 2, true]);
+  assert.deepEqual(run.others[0].events.map(event => event.label), ['Crew laptop', 'Booth switch', 'Photo kiosk', 'Crew laptop'], 'message 2 has its own events');
+  assert.deepEqual(b.sim.log.map(entry => [entry.n, entry.targetId, entry.delivered]), [[1, 'd5', true], [1, 'd3', true]], 'both count as the student’s own evidence');
+  assert.deepEqual(b.sim.goals, ['local', 'routed']);
+  // Stepping moves every message together, and never sends a packet.
+  assert.deepEqual(simOtherSteps(b.sim).map(other => [other.n, other.index, other.finished]), [[2, 0, false]]);
+  b.do('next'); b.do('next');
+  let page = b.html();
+  assert.match(page, /<g class="sim-badge"><circle[^>]*\/><text[^>]*>1<\/text><\/g><g class="sim-badge"><circle[^>]*\/><text[^>]*>2<\/text><\/g>/u, 'each packet on the map carries its message number');
+  assert.match(page, /Photo kiosk \(computer[^)]*\) — message 2 is here/u); assert.match(page, /data-sim-other="2" data-outcome="moving"><h4>Message 2: Crew laptop → Photo kiosk<\/h4><p><strong>Step 3 of 4\.<\/strong>/u);
+  b.do('end'); page = b.html();
+  assert.match(b.last.message, /Message 2: delivered\./u); assert.match(page, /data-sim-other="2" data-outcome="delivered"/u); assert.equal(b.sim.runs, 1);
+  // Pull the switch–router cable: the scoreboard message stops, the kiosk message still arrives, in the same run.
+  assert.match(b.unplug('d2', 'd4').message, /previous evidence/u);
+  const cut = b.send(); b.do('end'); page = b.html();
+  assert.deepEqual([cut.outcome.kind, cut.outcome.stoppedAt, cut.others[0].outcome.delivered], ['link', 'd2', true]);
+  assert.deepEqual(b.checks(), [true, true, true], 'one run with two messages collects the 7–8 evidence');
+  assert.match(page, /class="sim-badge is-stopped"><circle[^>]*\/><text[^>]*>1</u); assert.match(page, /Stopped: a link needs attention/u); assert.match(page, /data-sim-other="2" data-outcome="delivered"/u);
+  // Changing another message's ends makes the run previous evidence; swapping chooses which message is traced in detail.
+  assert.match(b.do('select-target', {id:'d5', test:'t1'}).message, /previous evidence/u); assert.equal(simRunIsCurrent(b.layout, b.sim), false);
+  b.do('select-target', {id:'d3', test:'t1'}); b.do('promote-test', {test:'t1'});
+  assert.deepEqual([b.layout.target, b.layout.tests[0].target], ['d3', 'd5']);
+  const swapped = b.send();
+  assert.deepEqual([swapped.outcome.delivered, swapped.others[0].outcome.kind, swapped.others[0].outcome.question], [true, 'link', 'Which link between Booth switch and Fair router needs attention?']);
+  b.do('end'); assert.match(b.html(), /data-sim-other="2" data-outcome="link">[\s\S]*?A question to test:<\/strong> Which link between Booth switch and Fair router needs attention\?/u);
+  // A message without both ends is not sent; removing a message leaves a single packet.
+  b.do('add-test'); assert.equal(b.send().others.length, 1);
+  b.do('remove-test', {test:'t2'}); b.do('remove-test', {test:'t1'});
+  // Message 1 loses its destination while message 2 is complete: the complete one is sent as message 1.
+  const lost = bench({start:'build', starter:'booth-router'}); lost.do('add-test'); lost.do('select-source', {id:'d1', test:'t1'}); lost.do('select-target', {id:'d3', test:'t1'}); lost.do('remove-device', {id:'d5'});
+  assert.equal(lost.layout.target, ''); const kept = lost.send();
+  assert.deepEqual([kept.outcome.delivered, lost.layout.target, lost.layout.tests[0].target, kept.others.length], [true, 'd3', '', 0]); assert.match(lost.last.message, /a complete message took its place/u);
+  const single = b.send(); assert.deepEqual(single.others, []); assert.match(b.last.message, /^Packet 5 sent\./u); assert.equal(b.html().includes('Other messages in this run'), false);
+});
