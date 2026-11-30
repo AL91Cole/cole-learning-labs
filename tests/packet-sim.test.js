@@ -281,3 +281,29 @@ test('several messages travel in one run: each has its own events and outcome, a
   assert.deepEqual([kept.outcome.delivered, lost.layout.target, lost.layout.tests[0].target, kept.others.length], [true, 'd3', '', 0]); assert.match(lost.last.message, /a complete message took its place/u);
   const single = b.send(); assert.deepEqual(single.others, []); assert.match(b.last.message, /^Packet 5 sent\./u); assert.equal(b.html().includes('Other messages in this run'), false);
 });
+
+test('the course lessons’ two-message extensions describe what the simulator really does', async () => {
+  const {NETWORKING_TWO_MESSAGES, renderNetworkingCourse, networkingLessonNumber} = await import('../scripts/networking-course.mjs');
+  assert.deepEqual(Object.keys(NETWORKING_TWO_MESSAGES), Object.keys(FAIR_SIM_STARTERS), 'every mission with a starter has an extension');
+  const run = id => {
+    const plan = NETWORKING_TWO_MESSAGES[id], b = bench({start:'build', starter:FAIR_SIM_STARTERS[id]}), find = label => {const device = b.layout.devices.find(item => item.label === label); assert.ok(device, id + ': ' + label + ' is in the starter'); return device.id;};
+    const [oneFrom, oneTo] = plan.one.split(' → ').map(find), [twoFrom, twoTo] = plan.two.split(' → ').map(find);
+    assert.deepEqual([b.layout.source, b.layout.target], [oneFrom, oneTo], id + ': message 1 is the starter’s own pair');
+    return {b, plan, add() {b.do('add-test'); b.do('select-source', {id:twoFrom, test:'t1'}); b.do('select-target', {id:twoTo, test:'t1'}); return b.send();}};
+  };
+  const booth = run('FAIR-208'); assert.match(booth.plan.setup, /Photo kiosk port 1 to Booth switch port 2/u); booth.b.cable('d3', 0, 'd2', 1);
+  let sent = booth.add(); assert.deepEqual([sent.outcome.delivered, sent.others[0].outcome.delivered], [true, true]);
+  booth.b.unplug('d3', 'd2'); sent = booth.b.send();
+  assert.deepEqual([sent.outcome.stoppedAt, sent.others[0].outcome.delivered, sent.others[0].events.at(-1).label], ['d2', false, 'Photo kiosk'], 'both stop, at different devices');
+  const photo = run('FAIR-215'); sent = photo.add(); assert.deepEqual([sent.outcome.delivered, sent.others[0].outcome.delivered], [true, true]);
+  assert.match(photo.plan.change, /between Booth switch and Fair router/u); photo.b.unplug('d2', 'd4'); sent = photo.b.send();
+  assert.deepEqual([sent.outcome.stoppedAt, sent.others[0].outcome.delivered], ['d2', true]);
+  const guest = run('FAIR-210'); sent = guest.add(); assert.deepEqual([sent.outcome.delivered, sent.others[0].outcome.delivered], [true, true]);
+  assert.ok(guest.plan.change.includes('Allow the scoreboard; block staff files')); guest.b.do('policy', 'scores-only'); sent = guest.b.send();
+  assert.deepEqual([sent.outcome.delivered, sent.others[0].outcome.kind, sent.others[0].events.at(-1).label], [true, 'policy', 'Gateway']);
+  assert.ok(guest.b.html().includes('Show the gateway policy'), 'the control the lesson names exists');
+  const text = [...renderNetworkingCourse().values()].join('\n');
+  for (const [id, starter] of Object.entries(FAIR_SIM_STARTERS)) assert.ok(text.includes('href="/networking#networking/simulator?start=build&amp;starter=' + starter + '"'), id + ' lesson links its starter');
+  assert.equal((text.match(/<h3>Extension: two messages at once/gu) || []).length, 12, 'every mission lesson has the extension'); assert.ok(text.includes('Select “+ Add another message”') && text.includes('Select “Send all messages”'));
+  assert.ok(text.includes('Lessons ' + [networkingLessonNumber('FAIR-208'), networkingLessonNumber('FAIR-215')].join(', ') + ' and ' + networkingLessonNumber('FAIR-210') + ' include a ten-minute two-message extension.'));
+});
