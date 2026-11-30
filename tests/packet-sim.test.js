@@ -307,3 +307,67 @@ test('the course lessons’ two-message extensions describe what the simulator r
   assert.equal((text.match(/<h3>Extension: two messages at once/gu) || []).length, 12, 'every mission lesson has the extension'); assert.ok(text.includes('Select “+ Add another message”') && text.includes('Select “Send all messages”'));
   assert.ok(text.includes('Lessons ' + [networkingLessonNumber('FAIR-208'), networkingLessonNumber('FAIR-215')].join(', ') + ' and ' + networkingLessonNumber('FAIR-210') + ' include a ten-minute two-message extension.'));
 });
+
+test('final project: a network of the learner’s own, a checklist read from their work, a report, and a file that reopens it', async () => {
+  const model = await import('../src/packet-sim-model.js'), {projectChecklist, PROJECT_SESSIONS, PROJECT_HAND_IN} = await import('../scripts/networking-practice.mjs');
+  const b = bench({start:'project'}), done = () => model.simProjectChecks(b.layout, b.sim).filter(item => item.done).map(item => item.id), ids = () => model.simProjectChecks(b.layout, b.sim).map(item => item.id);
+  assert.deepEqual([b.sim.start, b.layout.devices.length, b.sim.project], ['project', 0, {band:'7-8', title:'', purpose:'', explain:'', next:''}]);
+  assert.deepEqual(ids(), ['named', 'local', 'routed', 'together', 'repair', 'title', 'explain']); assert.deepEqual(done(), [], 'nothing is ticked before the learner does it');
+  for (const type of ['pc', 'switch', 'pc', 'router', 'server']) b.do('add-device', {type});
+  for (const [id, label] of [['d1', 'Ticket desk'], ['d2', 'Front switch'], ['d3', 'Stage laptop'], ['d5', 'Score server']]) assert.match(b.do('rename-device', {id, label}).message, /^Renamed to /u);
+  for (const bad of ['<b>x</b>', '', 'x'.repeat(30), ' ']) assert.equal(b.do('rename-device', {id:'d4', label:bad}).kind, 'warning');
+  assert.equal(b.layout.devices[3].label, 'Router 4'); assert.deepEqual(done(), ['named']);
+  b.cable('d1', 0, 'd2', 0); b.cable('d3', 0, 'd2', 1); b.cable('d2', 2, 'd4', 0); b.cable('d4', 1, 'd5', 0);
+  b.do('select-source', {id:'d1'}); b.do('select-target', {id:'d5'}); b.do('add-test'); b.do('select-source', {id:'d1', test:'t1'}); b.do('select-target', {id:'d3', test:'t1'});
+  b.send(); assert.deepEqual(done(), ['named', 'local', 'routed', 'together']);
+  b.unplug('d2', 'd4'); b.send(); assert.equal(done().includes('repair'), false, 'a break alone is not a repair');
+  b.cable('d2', 2, 'd4', 0); b.send(); assert.ok(done().includes('repair'));
+  b.do('project', {field:'title', value:'Riverside <game> day\u0007'}); assert.equal(b.sim.project.title, 'Riverside game day', 'markup and control characters are removed');
+  b.do('project', {field:'purpose', value:'The ticket desk and the stage laptop both need the score server.'}); b.do('project', {field:'explain', value:'With the router cable out, message 1 stopped at Front switch and message 2 still arrived.'});
+  assert.deepEqual(done(), ids(), 'the grades 7–8 project is complete'); assert.equal(b.do('project', {field:'grade', value:'A'}).kind, 'warning'); assert.equal(b.do('project', {field:'next', value:'x'.repeat(900)}).sim.project.next.length, 400);
+  // Older bands add lines; each one is shown by doing it.
+  b.do('project', {field:'band', value:'11-12'}); assert.deepEqual(ids().slice(5, 9), ['wireless', 'name', 'policy', 'inspected']);
+  b.do('add-device', {type:'access-point'}); b.do('add-device', {type:'pc'}); b.do('add-device', {type:'server'}); b.do('add-device', {type:'server'});
+  b.do('rename-device', {id:'d7', label:'Judge tablet'}); b.do('rename-device', {id:'d8', label:'Name server'}); b.do('rename-device', {id:'d9', label:'Staff files'});
+  b.cable('d6', 0, 'd2', 3); b.do('wifi', {id:'d7', ap:'d6'}); b.cable('d8', 0, 'd2', 4); b.cable('d9', 0, 'd4', 2);
+  b.do('select-source', {id:'d7'}); b.do('select-target', {id:'d5'}); b.do('select-source', {id:'d7', test:'t1'}); b.do('select-target', {id:'d9', test:'t1'});
+  b.do('test', 'name'); b.do('policy', 'scores-only'); const run = b.send();
+  assert.deepEqual([run.outcome.delivered, run.events[0].phase, run.others[0].outcome.kind], [true, 'lookup', 'policy']);
+  b.do('show', {name:'details', on:true}); b.do('goto', run.events.findIndex(event => event.changed.includes('frame')));
+  assert.deepEqual(done(), ids(), 'the grades 11–12 project is complete');
+  // The report is the learner's own work in plain text, with no score.
+  const report = model.simProjectReport(b.layout, b.sim);
+  for (const part of ['CAPSTONE PROJECT REPORT', 'Grades 11–12', 'Riverside game day', '- Ticket desk (pc): 10.40.', '- Judge tablet joined Access point 6 by Wi-Fi', 'Allow the scoreboard; block staff files', 'Message 1: DELIVERED', 'Message 2 (Judge tablet to Staff files): STOPPED', 'PROJECT CHECKLIST (11 of 11 shown)', '[x] Send two or more messages in the same run.', 'Nothing was sent to Cole Learning Labs.']) assert.ok(report.includes(part), part);
+  assert.doesNotMatch(report, /score:|points|grade:|\/8|pass mark/iu);
+  // Save to a file, open it again: the build, the writing and the evidence return; the live run does not.
+  const opened = model.openSimProjectFile(model.simProjectFile(b.layout, b.sim));
+  assert.deepEqual(opened.layout.devices.map(device => device.label), b.layout.devices.map(device => device.label)); assert.deepEqual(opened.sim.project, b.sim.project); assert.equal(opened.sim.run, null);
+  assert.deepEqual(model.simProjectChecks(opened.layout, opened.sim).map(item => item.done), model.simProjectChecks(b.layout, b.sim).map(item => item.done));
+  for (const junk of ['', '{', 'null', '[]', '{"kind":"other","version":1}', JSON.stringify({kind:'cole-learning-labs.network-project', version:2})]) assert.equal(model.openSimProjectFile(junk), null);
+  const hostile = model.openSimProjectFile(JSON.stringify({kind:'cole-learning-labs.network-project', version:1, project:{band:'x', title:'<img onerror=1>', explain:7}, layout:{devices:[{id:'d1', type:'pc', label:'<script>'}], links:[]}, net:{policy:'everything'}, log:[{delivered:'yes', kind:'<b>', n:-4, batch:99}, 5, null], inspected:'true'}));
+  assert.deepEqual([hostile.sim.project.band, hostile.sim.project.title, hostile.sim.project.explain, hostile.layout.devices[0].label, hostile.sim.net.policy, hostile.sim.inspected], ['7-8', 'img onerror=1', '', 'PC 1', 'allow-all', false]);
+  assert.deepEqual([hostile.sim.log.length, hostile.sim.log[0].delivered, hostile.sim.log[0].kind, hostile.sim.log[0].n, hostile.sim.log[0].batch], [1, false, 'b', 1, 1]);
+  // The page: its own heading and controls, no starters to wipe the board, and ordinary practice is unchanged.
+  const page = b.html();
+  assert.match(page, /<p class="eyebrow">Networking pathway · Capstone · Grades 7–12<\/p><h1>Design your <em>own network\.<\/em><\/h1>/u);
+  // The builder is Network Studio's own drag-and-connect canvas, without the Studio's separate send controls and results.
+  assert.match(page, /<h2 id="sim-studio-title">1\. Build your network<\/h2>[\s\S]*?<div data-sim-studio><section class="network-studio ns-builder" data-network-studio/u);
+  const canvas = page.slice(page.indexOf('data-sim-studio'), page.indexOf('data-sim-body'));
+  for (const part of ['data-ns-add="router"', 'data-ns-port="d1" data-ns-port-number="0"', 'data-ns-select="d1"', 'Ticket desk', 'data-ns-canvas']) assert.ok(canvas.includes(part), part);
+  for (const absent of ['data-ns-run', 'data-ns-endpoint', 'ns-results', 'data-ns-reset', 'data-ns-add-test']) assert.equal(canvas.includes(absent), false, absent + ' belongs to the Studio page, not the project builder');
+  assert.equal(bench({start:'build', starter:'booth'}).html().includes('data-sim-studio'), false, 'ordinary practice keeps its own builder'); assert.match(page, /A tick is not a grade: your teacher reads your report\./u);
+  for (const control of ['sim-project-band', 'sim-project-title', 'sim-project-purpose', 'sim-project-explain', 'sim-project-next', 'sim-project-report', 'sim-project-save', 'sim-project-open', 'sim-project-reset', 'sim-rename', 'sim-add-test']) assert.ok(page.includes('data-key="' + control + '"'), control);
+  assert.equal(page.includes('data-sim="starter"'), false); assert.equal(bench({start:'build', starter:'booth'}).html().includes('sim-project-title'), false); assert.equal(bench({start:'build'}).sim.project, null);
+  assert.equal(b.do('project-reset').layout.devices.length, 0); assert.deepEqual([b.sim.project.band, b.sim.project.title, b.sim.runs], ['11-12', '', 0]);
+  // Route, short link, hub card, lesson and handout all point at it and share one checklist.
+  assert.equal(learningRoute('#networking/simulator?start=project').start, 'project'); assert.equal(routeAccess(learningRoute('#networking/simulator?start=project')), 'public'); assert.equal(simLink({start:'project'}), '#networking/simulator?start=project');
+  assert.equal(new Map(NETWORKING_REDIRECTS).get('/networking/final-project'), '/networking#networking/simulator?start=project');
+  const hub = renderNetworkingPathway({band:'9-10', origin:'https://example.test'});
+  assert.match(hub, /data-mission="final-project"><p class="eyebrow">Capstone · your final project · all crews<\/p>[\s\S]*?href="#networking\/simulator\?start=project" data-sim-start="project">Open the capstone/u); assert.match(hub, /<p class="eyebrow">Capstone warm-up · FAIR-600 · all crews<\/p>/u); assert.ok(hub.indexOf('Capstone warm-up · FAIR-600') < hub.indexOf('Capstone · your final project'), 'the warm-up comes first'); assert.ok(hub.includes('value="https://example.test/networking/final-project"'));
+  assert.ok(hub.includes('#networking/opening-day'), 'Opening day keeps its page, id and record as the warm-up');
+  const all = SIM_BANDS => SIM_BANDS.flatMap(([id]) => projectChecklist(id)); assert.deepEqual(all(model.SIM_PROJECT_BANDS), model.simProjectChecks(b.layout, b.sim).map(item => item.label).sort((x, y) => all(model.SIM_PROJECT_BANDS).indexOf(x) - all(model.SIM_PROJECT_BANDS).indexOf(y)));
+  const {renderNetworkingCourse} = await import('../scripts/networking-course.mjs'), lesson = [...renderNetworkingCourse()].find(([name]) => name.endsWith('lesson-13.html'))[1];
+  assert.match(lesson, /<h1>Capstone: design your own network<\/h1>/u); assert.match(lesson, /id="final-project"><h2>The capstone · Final project: design your own network<\/h2>/u); assert.match(lesson, /<h2>Warm-up · Opening day at the tech fair: student handout<\/h2>/u); assert.ok(lesson.indexOf('id="student-handout"') < lesson.indexOf('id="final-project"')); assert.ok(lesson.includes('href="/networking/final-project"'));
+  for (const line of [...all(model.SIM_PROJECT_BANDS), ...PROJECT_SESSIONS.map(([name]) => name), ...PROJECT_HAND_IN]) assert.ok(lesson.includes(line.replace(/&/gu, '&amp;')), line);
+  assert.ok(lesson.includes('Opening day at the tech fair') && lesson.includes('The four stations'), 'the opening-day lesson is still there');
+});

@@ -238,3 +238,14 @@
 .sim-badge text{fill:#fff;font-size:11px;font-weight:800}
 .sim-badge.is-stopped circle{fill:#fff2e4;stroke:#be431d}
 .sim-badge.is-stopped text{fill:#8f2f12}
+
+/* Final project in the Packet Simulator */
+.sim-project{margin-bottom:18px}
+.sim-project-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 22px;margin:12px 0}
+.sim-project-field{display:block;margin-bottom:10px;font-weight:700}
+.sim-project-field input,.sim-project-field textarea,.sim-project-field select{display:block;box-sizing:border-box;width:100%;min-height:44px;margin-top:6px;padding:9px 10px;border:1px solid var(--line,#9fbdc3);border-radius:7px;font:inherit;font-weight:400;background:#fff;color:inherit}
+.sim-project-field .panel-help{display:block;font-weight:400}
+.sim-project-open{position:relative;cursor:pointer}
+.sim-project-open input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.sim-project-open:focus-within{outline:3px solid #a65d00;outline-offset:2px}
+.sim-pick input{display:block;box-sizing:border-box;width:100%;min-height:44px;margin-top:6px;padding:9px 10px;border:1px solid var(--line,#9fbdc3);border-radius:7px;font:inherit}

@@ -156,3 +156,6 @@ body.lab-view:has(.network-studio){background:#f2f7f5;color:#132f3e}
 .ns-packet-number{fill:#fff;font-size:11px;font-weight:800;pointer-events:none}
 .ns-packet-failure+.ns-packet-number{fill:#8f2f12}
 @media(max-width:640px){.ns-message>label{max-width:none;flex-basis:100%}.ns-message>b{padding-bottom:0}}
+
+/* The canvas on its own, inside the final project */
+.network-studio.ns-builder{max-width:none;margin:0 0 18px;padding:0}

@@ -118,7 +118,7 @@ const STATUS_TEXT = Object.freeze({rehearsal:'Rehearsal condition: no new test y
 export const capstoneStatusText = status => STATUS_TEXT[status] || '';
 export function capstoneReport(record) {
   const view = capstoneView(record?.state), band = FAIR_BANDS.find(item => item.id === view.state.band);
-  const lines = ['COLE LEARNING LABS — CAPSTONE REPORT', FAIR_CAPSTONE.id + ' · ' + FAIR_CAPSTONE.title, 'Networking pathway · The school tech fair', 'Crew: ' + (band ? 'Grades ' + band.grade + ' · owns ' + band.owns.toLowerCase() : 'not chosen'), 'Status: ' + (record?.closed ? 'HANDED OFF' : 'IN PROGRESS'), ''];
+  const lines = ['COLE LEARNING LABS — CAPSTONE WARM-UP REPORT', FAIR_CAPSTONE.id + ' · ' + FAIR_CAPSTONE.title, 'Networking pathway · The school tech fair', 'Crew: ' + (band ? 'Grades ' + band.grade + ' · owns ' + band.owns.toLowerCase() : 'not chosen'), 'Status: ' + (record?.closed ? 'HANDED OFF' : 'IN PROGRESS'), ''];
   for (const item of view.stations) {
     lines.push(item.title.toUpperCase() + (view.owned.includes(item.id) ? ' · YOUR CREW' : ''), 'Target: ' + item.target, item.rehearsal, 'Setup: ' + (item.control.options.find(([value]) => value === item.config[item.control.name])?.[1] || ''));
     lines.push(item.reading ? (item.stale ? 'Last reading (out of date):' : 'Current reading:') + '\n' + item.reading.rows.map(entry => '  ' + entry.label + ': ' + entry.value + (entry.ok ? ' (meets target)' : ' (misses target)')).join('\n') : 'No new test run.');

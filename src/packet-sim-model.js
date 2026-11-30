@@ -5,7 +5,7 @@
 //   A router connects different networks, rewrites the frame and takes one from the hop allowance.
 //   A name lookup, the delivery itself and a gateway policy are three separate things that can stop a packet.
 // Local arithmetic on fictional devices. No real packet, address or network is touched.
-import {NETWORK_DEVICE_TYPES, applyNetworkStudioAction, normalizeNetworkStudioState} from './network-studio-model.js?release=20261107-tech-team';
+import {NETWORK_DEVICE_TYPES, applyNetworkStudioAction, normalizeNetworkStudioState, networkDeviceLabel, initialNetworkStudioState} from './network-studio-model.js?release=20261107-tech-team';
 import {TRACE_GOALS} from './packet-trace-model.js?release=20261107-tech-team';
 
 const TYPES = new Map(NETWORK_DEVICE_TYPES.map(type => [type.id, type]));
@@ -270,17 +270,103 @@ export function simChecks(starterId, log, extras = {}) {
 
 export const SIM_GOALS = TRACE_GOALS;
 export function initialPacketSim({start = 'build', starter = '', from = ''} = {}) {
-  const chosen = simStarter(start === 'guide' ? 'booth' : starter), id = start === 'guide' ? 'booth' : chosen ? starter : '';
-  return {start:start === 'guide' ? 'guide' : 'build', starter:id, from, net:{...initialSimNet(), ...(chosen?.net || {})}, show:{addresses:false, details:false, policy:false, test:false, ...(chosen?.show || {})}, selected:'', run:null, previous:null, step:0, predict:'', hints:0, log:[], goals:[], inspected:false, runs:0};
+  const project = start === 'project', chosen = simStarter(start === 'guide' ? 'booth' : project ? '' : starter), id = start === 'guide' ? 'booth' : chosen ? starter : '';
+  return {start:start === 'guide' ? 'guide' : project ? 'project' : 'build', starter:id, from, project:project ? initialSimProject() : null, net:{...initialSimNet(), ...(chosen?.net || {})}, show:{addresses:project, details:false, policy:project, test:project, ...(chosen?.show || {})}, selected:'', run:null, previous:null, step:0, predict:'', hints:0, log:[], goals:[], inspected:false, runs:0};
 }
 const result = (layout, sim, message, kind = 'info') => ({layout, sim, message, kind});
+
+// ---- Final project: a network of the learner's own, with evidence from their own runs ----
+export const SIM_PROJECT_BANDS = Object.freeze([['7-8', 'Grades 7–8'], ['9-10', 'Grades 9–10'], ['11-12', 'Grades 11–12']]);
+export const SIM_PROJECT_FIELDS = Object.freeze({title:[60, 'Project title'], purpose:[400, 'What my network is for'], explain:[700, 'Explain one trace'], next:[400, 'What I would change next']});
+export const initialSimProject = () => ({band:'7-8', title:'', purpose:'', explain:'', next:''});
+const projectText = (value, limit) => typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b-\u001f\u007f<>]/gu, '').replace(/\r/gu, '').slice(0, limit) : '';
+export function normalizeSimProject(raw) {
+  const project = initialSimProject(), value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  if (SIM_PROJECT_BANDS.some(([id]) => id === value.band)) project.band = value.band;
+  for (const [field, [limit]] of Object.entries(SIM_PROJECT_FIELDS)) project[field] = projectText(value[field], limit);
+  return project;
+}
+const defaultLabel = device => networkDeviceLabel('', device.type, device.id);
+/** What the project asks for, by band. Each line is read from the build, the runs or the writing; nothing is scored. */
+export function simProjectChecks(layoutState, sim) {
+  const layout = normalizeNetworkStudioState(layoutState), project = normalizeSimProject(sim?.project), runs = Array.isArray(sim?.log) ? sim.log : [], level = SIM_PROJECT_BANDS.findIndex(([id]) => id === project.band);
+  const named = layout.devices.filter(device => device.label !== defaultLabel(device)).length, same = (a, b) => a.sourceId === b.sourceId && a.targetId === b.targetId;
+  const items = [
+    [0, 'named', 'Give at least four devices names that fit your own event.', named >= 4],
+    [0, 'local', 'Deliver a message between two devices on the same network.', runs.some(run => run.delivered && !run.crossedRouter)],
+    [0, 'routed', 'Join two networks with a router and deliver a message across it.', runs.some(run => run.delivered && run.crossedRouter)],
+    [0, 'together', 'Send two or more messages in the same run.', runs.some(run => run.batch >= 2)],
+    [0, 'repair', 'Break something on purpose, show where a message stops, then repair it and deliver that same message.', runs.some((run, index) => !run.delivered && ['link', 'address'].includes(run.kind) && runs.slice(index + 1).some(later => later.delivered && same(run, later)))],
+    [1, 'wireless', 'Deliver a message from a device that joined by Wi-Fi.', runs.some(run => run.delivered && run.wireless)],
+    [1, 'name', 'Add a server named “Name server”, choose the test by name, and deliver a message to another server by name.', runs.some(run => run.delivered && run.test === 'name')],
+    [2, 'policy', 'Give one server a name with “staff” in it. Set the gateway policy that protects it and show, in one run, one message it allows and one it blocks from the same computer.', runs.some(run => run.kind === 'policy' && runs.some(other => other.n === run.n && other.delivered && other.sourceId === run.sourceId))],
+    [2, 'inspected', 'Open the packet details where a router builds a new frame, and note what changed and what did not.', sim?.inspected === true],
+    [0, 'title', 'Give your project a title and say what the network is for.', project.title.trim().length >= 3 && project.purpose.trim().length >= 20],
+    [0, 'explain', 'Explain one trace in your own words: where the message went, and why it arrived or stopped.', project.explain.trim().length >= 40]
+  ];
+  return items.filter(([band]) => band <= level).map(([, id, label, done]) => ({id, label, done}));
+}
+/** The project as plain text for a teacher: the build, the addresses, the last run, the checklist and the writing. */
+export function simProjectReport(layoutState, sim) {
+  const {layout, net, table} = simAddressing(layoutState, sim.net), project = normalizeSimProject(sim.project), name = id => layout.devices.find(device => device.id === id)?.label || 'not chosen', checks = simProjectChecks(layout, sim);
+  const lines = ['COLE LEARNING LABS — CAPSTONE PROJECT REPORT', 'Networking pathway capstone · Design your own network', (SIM_PROJECT_BANDS.find(([id]) => id === project.band) || SIM_PROJECT_BANDS[0])[1], '', 'TITLE', project.title || '(not written yet)', '', 'WHAT MY NETWORK IS FOR', project.purpose || '(not written yet)', '', 'DEVICES'];
+  for (const device of layout.devices) {const entry = table.get(device.id); lines.push('- ' + device.label + ' (' + device.type + (device.powered ? '' : ', powered off') + ')' + (entry?.interfaces ? ': ' + (entry.interfaces.map(item => item.ip + ' /' + item.prefix).join(', ') || 'no networks yet') : entry?.ip ? ': ' + entry.ip + ' /' + entry.prefix + (entry.gateway ? ', gateway ' + entry.gateway : '') : ''));}
+  if (!layout.devices.length) lines.push('(none yet)');
+  lines.push('', 'CABLES AND WI-FI');
+  for (const link of layout.links) lines.push('- ' + name(link.from) + ' port ' + (link.fromPort + 1) + ' to ' + name(link.to) + ' port ' + (link.toPort + 1));
+  for (const [id, ap] of Object.entries(net.wifi)) lines.push('- ' + name(id) + ' joined ' + name(ap) + ' by Wi-Fi');
+  if (!layout.links.length && !Object.keys(net.wifi).length) lines.push('(none yet)');
+  lines.push('', 'GATEWAY POLICY', (SIM_POLICIES.find(([value]) => value === net.policy) || SIM_POLICIES[0])[1], '', 'LAST RUN');
+  if (sim.run) {
+    const current = sim.run.signature === simSignature(layout, net), trace = (label, events, outcome) => {lines.push(label + ': ' + (outcome.delivered ? 'DELIVERED' : 'STOPPED') + '. ' + outcome.reason); events.forEach((event, index) => lines.push('  ' + (index + 1) + '. ' + (event.title.includes(event.label) ? event.title : event.label + ': ' + event.title)));};
+    if (!current) lines.push('(The network changed after this run. It is previous evidence.)');
+    trace('Message 1', sim.run.events, sim.run.outcome);
+    for (const other of sim.run.others || []) trace('Message ' + other.n + ' (' + name(other.source) + ' to ' + name(other.target) + ')', other.events, other.outcome);
+  } else lines.push('(no run yet)');
+  lines.push('', 'PROJECT CHECKLIST (' + checks.filter(item => item.done).length + ' of ' + checks.length + ' shown)');
+  for (const item of checks) lines.push((item.done ? '[x] ' : '[ ] ') + item.label);
+  lines.push('', 'MY EXPLANATION OF ONE TRACE', project.explain || '(not written yet)', '', 'WHAT I WOULD CHANGE NEXT', project.next || '(not written yet)', '', 'Runs sent: ' + sim.runs + '. This report was made in the browser from a practice model on made-up equipment. Nothing was sent to Cole Learning Labs.');
+  return lines.join('\n');
+}
+// A project can be kept as a file the learner chooses to save, and opened again later. Everything in it is re-checked on the way in.
+const PROJECT_FILE_KIND = 'cole-learning-labs.network-project';
+const LOG_FLAGS = ['delivered', 'crossedRouter', 'wireless', 'routerCut', 'sourceOnline', 'sourceOffline', 'dnsWorks'], LOG_TEXT = ['kind', 'test', 'policy', 'sourceId', 'targetId', 'targetLabel', 'targetType'];
+const projectLog = raw => (Array.isArray(raw) ? raw : []).slice(-60).filter(entry => entry && typeof entry === 'object').map(entry => ({...Object.fromEntries(LOG_FLAGS.map(key => [key, entry[key] === true])), ...Object.fromEntries(LOG_TEXT.map(key => [key, projectText(entry[key], 30)])), n:Number.isSafeInteger(entry.n) && entry.n > 0 && entry.n < 100000 ? entry.n : 1, batch:Number.isSafeInteger(entry.batch) && entry.batch > 0 && entry.batch <= 4 ? entry.batch : 1, path:[]}));
+export function simProjectFile(layoutState, sim) {
+  const layout = normalizeNetworkStudioState(layoutState);
+  return JSON.stringify({kind:PROJECT_FILE_KIND, version:1, project:normalizeSimProject(sim.project), layout, net:normalizeSimNet(sim.net, layout), log:projectLog(sim.log), inspected:sim.inspected === true}, null, 1);
+}
+export function openSimProjectFile(text) {
+  let data; try {data = JSON.parse(String(text).slice(0, 200000));} catch {return null;}
+  if (!data || typeof data !== 'object' || data.kind !== PROJECT_FILE_KIND || data.version !== 1) return null;
+  const layout = normalizeNetworkStudioState(data.layout), sim = initialPacketSim({start:'project'});
+  sim.project = normalizeSimProject(data.project); sim.net = normalizeSimNet(data.net, layout); sim.log = projectLog(data.log); sim.inspected = data.inspected === true;
+  sim.runs = sim.log.reduce((most, entry) => Math.max(most, entry.n), 0);
+  return {layout, sim};
+}
+
 /** One learner action on the simulator: build, set, send or step. Practice only: this never touches a mission record. */
 export function applyPacketSimAction(layoutState, simState, action, value) {
-  let layout = normalizeNetworkStudioState(layoutState); const sim = {...simState, net:normalizeSimNet(simState.net, layout), show:{...simState.show}, log:[...simState.log], goals:[...simState.goals]};
+  let layout = normalizeNetworkStudioState(layoutState); const sim = {...simState, project:simState.project ? {...simState.project} : null, net:normalizeSimNet(simState.net, layout), show:{...simState.show}, log:[...simState.log], goals:[...simState.goals]};
   const edit = (name, payload) => {const change = applyNetworkStudioAction(layout, name, payload); layout = change.state; sim.net = normalizeSimNet(sim.net, layout); return change;};
   const settle = message => {const stale = sim.run && sim.run.signature !== simSignature(layout, sim.net); return result(layout, sim, message + (stale ? ' Your last run is now previous evidence. Send a fresh packet.' : ''));};
   if (action === 'starter') {const next = initialPacketSim({start:'build', starter:value, from:sim.from}), starter = simStarter(value); if (!starter) return result(layout, sim, 'Choose a listed starter.', 'warning'); layout = normalizeNetworkStudioState(starter.layout()); next.net = normalizeSimNet(next.net, layout); return result(layout, next, starter.title + ' opened. Every part of it can be changed.');}
   if (['add-device', 'remove-device', 'move-device', 'connect', 'disconnect', 'power-device', 'select-source', 'select-target', 'add-test', 'remove-test', 'promote-test'].includes(action)) {const change = edit(action, value); if (action === 'add-device' && change.changed) sim.selected = layout.devices.at(-1).id; return settle(change.message);}
+  if (action === 'rename-device') {
+    const device = layout.devices.find(item => item.id === value?.id), wanted = typeof value?.label === 'string' ? value.label.trim() : '';
+    if (!device) return result(layout, sim, 'Choose a device to name.', 'warning');
+    if (networkDeviceLabel(wanted, device.type, device.id) !== wanted) return result(layout, sim, 'A name is 1 to 24 letters, numbers, spaces, hyphens or apostrophes, starting with a letter or number.', 'warning');
+    layout = normalizeNetworkStudioState({...layout, devices:layout.devices.map(item => item.id === device.id ? {...item, label:wanted} : item)});
+    return result(layout, sim, 'Renamed to ' + wanted + '.');
+  }
+  if (action === 'project-reset') {if (!sim.project) return result(layout, sim, 'Open the final project first.', 'warning'); return result(normalizeNetworkStudioState(initialNetworkStudioState('blank')), {...initialPacketSim({start:'project'}), project:{...initialSimProject(), band:sim.project.band}}, 'Empty board. Your earlier project is gone from this page unless you saved it to a file.', 'warning');}
+  if (action === 'project') {
+    if (!sim.project) return result(layout, sim, 'Open the final project to write here.', 'warning');
+    if (value?.field === 'band') {if (!SIM_PROJECT_BANDS.some(([id]) => id === value.value)) return result(layout, sim, 'Choose a listed grade band.', 'warning'); sim.project.band = value.value; return result(layout, sim, 'Checklist set for ' + SIM_PROJECT_BANDS.find(([id]) => id === value.value)[1] + '.');}
+    if (!SIM_PROJECT_FIELDS[value?.field]) return result(layout, sim, 'Choose a listed box.', 'warning');
+    sim.project[value.field] = projectText(value.value, SIM_PROJECT_FIELDS[value.field][0]);
+    return result(layout, sim, SIM_PROJECT_FIELDS[value.field][1] + ' updated.');
+  }
   if (action === 'select') {if (layout.devices.some(item => item.id === value)) sim.selected = value; return result(layout, sim, 'Selected ' + (layout.devices.find(item => item.id === value)?.label || 'nothing') + '.');}
   if (action === 'wifi') {
     const pc = layout.devices.find(item => item.id === value?.id && item.type === 'pc'), ap = layout.devices.find(item => item.id === value?.ap && item.type === 'access-point');
@@ -323,7 +409,7 @@ export function applyPacketSimAction(layoutState, simState, action, value) {
     if (sim.run && sim.run.signature !== simSignature(layout, sim.net)) sim.previous = sim.run;
     sim.runs += 1; sim.run = {n:sim.runs, signature:simSignature(layout, sim.net), events:main.run.events, outcome:main.run.outcome, others:others.map(({item, sent}) => ({n:item.n, id:item.id, source:item.source, target:item.target, events:sent.run.events, outcome:sent.run.outcome}))}; sim.step = 0;
     for (const sent of [main, ...others.map(entry => entry.sent)]) {
-      sim.log = [...sim.log, {...sent.facts, n:sim.runs}].slice(-60);
+      sim.log = [...sim.log, {...sent.facts, n:sim.runs, batch:others.length + 1}].slice(-60);
       if (sent.run.outcome.goal && !sim.goals.includes(sent.run.outcome.goal)) sim.goals = SIM_GOALS.map(goal => goal.id).filter(id => id === sent.run.outcome.goal || sim.goals.includes(id));
     }
     return result(layout, sim, (others.length ? 'Run ' + sim.runs + ': ' + (others.length + 1) + ' messages sent together. Message 1, step' : 'Packet ' + sim.runs + ' sent. Step') + ' 1 of ' + main.run.events.length + ': ' + main.run.events[0].title + '.' + promoted, 'info');
@@ -345,7 +431,7 @@ export function applyPacketSimAction(layoutState, simState, action, value) {
 }
 /** Whether the run on screen still matches the build. A changed build keeps the run as previous evidence. */
 export const simRunIsCurrent = (layout, sim) => !!sim.run && sim.run.signature === simSignature(layout, sim.net);
-export const packetSimHasWork = sim => !!sim && (sim.runs > 0 || (Array.isArray(sim.goals) && sim.goals.length > 0));
+export const packetSimHasWork = sim => !!sim && (sim.runs > 0 || (Array.isArray(sim.goals) && sim.goals.length > 0) || (!!sim.project && Object.keys(SIM_PROJECT_FIELDS).some(field => !!sim.project[field])));
 /** Where each other message of the run is while message 1 is at `step`. They finish together with message 1. */
 export function simOtherSteps(sim) {
   const run = sim?.run; if (!run?.others?.length) return [];

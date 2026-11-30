@@ -27,7 +27,7 @@ export function learningRoute(hash) {
     if(['7-8','9-10','11-12'].includes(params.get('band')))route.band=params.get('band');
     // Packet Simulator: which way in, which starter layout, and the mission step to return to. Links never carry a layout or a result.
     if(id==='simulator'){
-      route.start=params.get('start')==='guide'?'guide':'build';
+      route.start=params.get('start')==='guide'?'guide':params.get('start')==='project'?'project':'build';
       if(['blank','booth','booth-router','wifi','guest','current'].includes(params.get('starter')))route.starter=params.get('starter');
       if(/^FAIR-\d{3}\.(?:request|workbench|explain)(?:\.(?:guided|independent|challenge))?$/.test(params.get('from')||''))route.from=params.get('from');
     }

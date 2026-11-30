@@ -94,6 +94,23 @@ Starters and what each band checks (ticked from the learner’s own runs, in `si
 
 **Practice, not assessment.** The simulator is public in both release modes, downloads as part of the tracer’s route chunk, keeps its state only in the page’s memory, clears with the session, sends nothing, and never reads or writes a mission record. The mission report therefore reflects only assessed mission work. Controls are native buttons, selects, radios and checkboxes; cables are made by choosing two labeled ports; with reduced motion the Play control is absent and every step is taken by hand.
 
+## Capstone: design your own network
+
+`#networking/simulator?start=project` (`/networking/final-project`) is the pathway’s capstone: a final project. Opening day (`FAIR-600`) is now its 40-minute warm-up. Opening day keeps its id, page, link, saved record and report (headed “Capstone warm-up report”); code still calls it `FAIR_CAPSTONE` for that reason. The warm-up asks a crew to run a network someone else built; the capstone asks them to design, test and explain one of their own, for an event they choose.
+
+The project page has four parts:
+
+- **Build your network.** Network Studio’s own drag-and-connect canvas (`renderNetworkStudioBuilder`, `mountNetworkStudio({builder:true})`): add devices, drag them, select two ports to cable them. In builder mode the Studio’s own send controls, results and reset buttons are left out, because the project tests with the simulator engine. The canvas and the simulator edit the one layout. In the restricted-preview build the Studio page is members-only and its code is not shipped, so the project there uses the simulator’s list-based builder (“Settings”), which is always present as the keyboard alternative.
+
+- **Their own network.** Devices can be renamed (plain words, checked by `networkDeviceLabel`). Addresses, the gateway policy and the test by name are shown from the start.
+- **A checklist read from their work** (`simProjectChecks`): named devices, a local delivery, a routed delivery, two or more messages in one run, and a break that is found and repaired for the same message. Grades 9–10 add Wi-Fi and a delivery by name; grades 11–12 add a gateway policy shown allowing and blocking in one run, and inspected packet details. Two lines are about the writing. A tick is not a grade and nothing is scored.
+- **A report** (`simProjectReport`): title, purpose, devices and addresses, cables, policy, the last run’s numbered events, the checklist and the learner’s explanation, downloaded as a text file.
+- **A project file.** The project lives in page memory and clears with the session. “Save project to a file” downloads a JSON file the learner keeps; “Open a project file” reads it back through the same normalizers as any layout (`openSimProjectFile`), so a damaged or edited file cannot inject markup or settings. No browser storage and no request are involved.
+
+The course’s capstone lesson (lesson 13) carries the student brief, the band checklists, a three-session plan and look-fors; the student handout carries the brief and a planning sheet. Both read the checklist from `simProjectChecks` (`scripts/networking-practice.mjs`), so the page, the lesson and the handout cannot disagree. Point scales and pass marks stay out of the repository, as for the missions.
+
+The policy and name features keep their simulator rules: the policy protects servers with “staff” in the name, and name lookup needs a server named “Name server”. The checklist lines say so.
+
 ## Release modes
 
 - **Open** (current `PUBLIC_LAB_ACCESS`): the hub, all twelve missions, the capstone and `networking-handout.html` are published. Mission code downloads with the investigation route, not with the home page.
