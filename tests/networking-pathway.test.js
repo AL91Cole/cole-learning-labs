@@ -94,7 +94,7 @@ test('the hub offers three bands, a start for the selected band, the 12-minute i
   assert.match(html, /href="#learn\/NET-200">Meet the network · 12 minutes/u);
   for (const id of ['FAIR-201', 'FAIR-209', 'FAIR-210', 'FAIR-218']) assert.match(html, new RegExp('data-mission="' + id + '"', 'u'));
   assert.doesNotMatch(html, /data-mission="FAIR-204"/u, 'only the selected band’s missions are listed');
-  assert.equal((html.match(/<dt>Your crew’s job<\/dt>/gu) || []).length, 5); assert.equal((html.match(/<dt>One skill<\/dt>/gu) || []).length, 5); assert.equal((html.match(/About 40 minutes/gu) || []).length, 5);
+  assert.equal((html.match(/<dt>Your crew’s job<\/dt>/gu) || []).length, 6, 'four missions, the capstone and the final project'); assert.equal((html.match(/<dt>One skill<\/dt>/gu) || []).length, 5); assert.equal((html.match(/About 40 minutes/gu) || []).length, 5);
   assert.match(html, /value="https:\/\/example\.test\/networking\/scoreboard-name"/u, 'teachers get a direct assignment link');
   assert.match(html, /href="#networking\/opening-day\?band=9-10"/u);
   for (const href of ['#arcade/gateway-garden', '#arcade/hop-count-hike', '#arcade/vlan-village', '#arcade/resilient-ring', '#arcade/packet-post', '#practice/NET-201', '#studio/network', '#lab/NET-207', '#lab/NET-212', ...SYSTEMS_SUPPORT.map(([id]) => '#lab/' + id)]) assert.ok(html.includes('href="' + href + '"'), href);
@@ -242,7 +242,7 @@ test('build: /networking is the application shell on the pathway route, with sho
   assert.equal(entryScripts(shell).split('\n').length, 1);
   assert.throws(() => renderNetworkingShell('<html lang="fr">'), /reviewed markup/u);
   assert.deepEqual(APP_SHELL_PAGES, ['networking.html']); assert.ok(PUBLIC_LANDING_PAGES.includes('lessons/networking-fair.html'));
-  assert.equal(NETWORKING_REDIRECTS.length, 17, 'twelve missions, the capstone, the packet tracer and three Packet Simulator links');
+  assert.equal(NETWORKING_REDIRECTS.length, 18, 'twelve missions, the capstone, the packet tracer, three Packet Simulator links and the final project');
   assert.deepEqual(NETWORKING_REDIRECTS.find(([from]) => from === '/networking/frozen-robot-cam'), ['/networking/frozen-robot-cam', '/networking#lab/FAIR-204/request']);
   for (const [, to] of NETWORKING_REDIRECTS) assert.notEqual(routeAccess(learningRoute(to.slice('/networking'.length))), 'unknown', to);
   assert.equal(Object.keys(FAIR_SLUGS).every(slug => /^[a-z0-9-]{3,40}$/u.test(slug)), true);

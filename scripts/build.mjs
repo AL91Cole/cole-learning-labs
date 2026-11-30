@@ -43,7 +43,7 @@ export const PUBLIC_LANDING_PAGES = Object.freeze([
 // built home page, so they always load the same entry script and styles as the home page.
 export const APP_SHELL_PAGES = Object.freeze([NETWORKING_SHELL_PAGE]);
 // Short teacher assignment addresses: /networking/<slug> forwards to that mission in the shell.
-export const NETWORKING_REDIRECTS = Object.freeze([...Object.entries(FAIR_SLUGS).map(([slug, hash]) => Object.freeze(['/networking/' + slug, '/networking' + hash])), Object.freeze(['/networking/trace', '/networking#networking/trace']), Object.freeze(['/networking/simulator', '/networking#networking/simulator?start=build']), Object.freeze(['/networking/first-packet', '/networking#networking/simulator?start=guide']), Object.freeze(['/networking/build', '/networking#networking/simulator?start=build'])]);
+export const NETWORKING_REDIRECTS = Object.freeze([...Object.entries(FAIR_SLUGS).map(([slug, hash]) => Object.freeze(['/networking/' + slug, '/networking' + hash])), Object.freeze(['/networking/trace', '/networking#networking/trace']), Object.freeze(['/networking/simulator', '/networking#networking/simulator?start=build']), Object.freeze(['/networking/final-project', '/networking#networking/simulator?start=project']), Object.freeze(['/networking/first-packet', '/networking#networking/simulator?start=guide']), Object.freeze(['/networking/build', '/networking#networking/simulator?start=build'])]);
 // A new public file needs an explicit review here. Never publish the checkout root.
 export const PUBLIC_SOURCE_FILES = Object.freeze([
   'src/turnstile-client.js', 'src/receipt-schema.js', 'src/lab-telemetry.js', 'src/receipt-verifier.js', 'src/receipt-verifier.css',
