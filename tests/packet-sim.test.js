@@ -337,7 +337,7 @@ test('final project: a network of the learner’s own, a checklist read from the
   assert.deepEqual(done(), ids(), 'the grades 11–12 project is complete');
   // The report is the learner's own work in plain text, with no score.
   const report = model.simProjectReport(b.layout, b.sim);
-  for (const part of ['FINAL PROJECT REPORT', 'Grades 11–12', 'Riverside game day', '- Ticket desk (pc): 10.40.', '- Judge tablet joined Access point 6 by Wi-Fi', 'Allow the scoreboard; block staff files', 'Message 1: DELIVERED', 'Message 2 (Judge tablet to Staff files): STOPPED', 'PROJECT CHECKLIST (11 of 11 shown)', '[x] Send two or more messages in the same run.', 'Nothing was sent to Cole Learning Labs.']) assert.ok(report.includes(part), part);
+  for (const part of ['CAPSTONE PROJECT REPORT', 'Grades 11–12', 'Riverside game day', '- Ticket desk (pc): 10.40.', '- Judge tablet joined Access point 6 by Wi-Fi', 'Allow the scoreboard; block staff files', 'Message 1: DELIVERED', 'Message 2 (Judge tablet to Staff files): STOPPED', 'PROJECT CHECKLIST (11 of 11 shown)', '[x] Send two or more messages in the same run.', 'Nothing was sent to Cole Learning Labs.']) assert.ok(report.includes(part), part);
   assert.doesNotMatch(report, /score:|points|grade:|\/8|pass mark/iu);
   // Save to a file, open it again: the build, the writing and the evidence return; the live run does not.
   const opened = model.openSimProjectFile(model.simProjectFile(b.layout, b.sim));
@@ -349,7 +349,13 @@ test('final project: a network of the learner’s own, a checklist read from the
   assert.deepEqual([hostile.sim.log.length, hostile.sim.log[0].delivered, hostile.sim.log[0].kind, hostile.sim.log[0].n, hostile.sim.log[0].batch], [1, false, 'b', 1, 1]);
   // The page: its own heading and controls, no starters to wipe the board, and ordinary practice is unchanged.
   const page = b.html();
-  assert.match(page, /<h1>Design your <em>own network\.<\/em><\/h1>/u); assert.match(page, /A tick is not a grade: your teacher reads your report\./u);
+  assert.match(page, /<p class="eyebrow">Networking pathway · Capstone · Grades 7–12<\/p><h1>Design your <em>own network\.<\/em><\/h1>/u);
+  // The builder is Network Studio's own drag-and-connect canvas, without the Studio's separate send controls and results.
+  assert.match(page, /<h2 id="sim-studio-title">1\. Build your network<\/h2>[\s\S]*?<div data-sim-studio><section class="network-studio ns-builder" data-network-studio/u);
+  const canvas = page.slice(page.indexOf('data-sim-studio'), page.indexOf('data-sim-body'));
+  for (const part of ['data-ns-add="router"', 'data-ns-port="d1" data-ns-port-number="0"', 'data-ns-select="d1"', 'Ticket desk', 'data-ns-canvas']) assert.ok(canvas.includes(part), part);
+  for (const absent of ['data-ns-run', 'data-ns-endpoint', 'ns-results', 'data-ns-reset', 'data-ns-add-test']) assert.equal(canvas.includes(absent), false, absent + ' belongs to the Studio page, not the project builder');
+  assert.equal(bench({start:'build', starter:'booth'}).html().includes('data-sim-studio'), false, 'ordinary practice keeps its own builder'); assert.match(page, /A tick is not a grade: your teacher reads your report\./u);
   for (const control of ['sim-project-band', 'sim-project-title', 'sim-project-purpose', 'sim-project-explain', 'sim-project-next', 'sim-project-report', 'sim-project-save', 'sim-project-open', 'sim-project-reset', 'sim-rename', 'sim-add-test']) assert.ok(page.includes('data-key="' + control + '"'), control);
   assert.equal(page.includes('data-sim="starter"'), false); assert.equal(bench({start:'build', starter:'booth'}).html().includes('sim-project-title'), false); assert.equal(bench({start:'build'}).sim.project, null);
   assert.equal(b.do('project-reset').layout.devices.length, 0); assert.deepEqual([b.sim.project.band, b.sim.project.title, b.sim.runs], ['11-12', '', 0]);
@@ -357,11 +363,11 @@ test('final project: a network of the learner’s own, a checklist read from the
   assert.equal(learningRoute('#networking/simulator?start=project').start, 'project'); assert.equal(routeAccess(learningRoute('#networking/simulator?start=project')), 'public'); assert.equal(simLink({start:'project'}), '#networking/simulator?start=project');
   assert.equal(new Map(NETWORKING_REDIRECTS).get('/networking/final-project'), '/networking#networking/simulator?start=project');
   const hub = renderNetworkingPathway({band:'9-10', origin:'https://example.test'});
-  assert.match(hub, /data-mission="final-project">[\s\S]*?href="#networking\/simulator\?start=project" data-sim-start="project">Open the final project/u); assert.ok(hub.includes('value="https://example.test/networking/final-project"'));
-  assert.ok(hub.includes('#networking/opening-day'), 'Opening day stays the capstone');
+  assert.match(hub, /data-mission="final-project"><p class="eyebrow">Capstone · your final project · all crews<\/p>[\s\S]*?href="#networking\/simulator\?start=project" data-sim-start="project">Open the capstone/u); assert.match(hub, /<p class="eyebrow">Capstone warm-up · FAIR-600 · all crews<\/p>/u); assert.ok(hub.indexOf('Capstone warm-up · FAIR-600') < hub.indexOf('Capstone · your final project'), 'the warm-up comes first'); assert.ok(hub.includes('value="https://example.test/networking/final-project"'));
+  assert.ok(hub.includes('#networking/opening-day'), 'Opening day keeps its page, id and record as the warm-up');
   const all = SIM_BANDS => SIM_BANDS.flatMap(([id]) => projectChecklist(id)); assert.deepEqual(all(model.SIM_PROJECT_BANDS), model.simProjectChecks(b.layout, b.sim).map(item => item.label).sort((x, y) => all(model.SIM_PROJECT_BANDS).indexOf(x) - all(model.SIM_PROJECT_BANDS).indexOf(y)));
   const {renderNetworkingCourse} = await import('../scripts/networking-course.mjs'), lesson = [...renderNetworkingCourse()].find(([name]) => name.endsWith('lesson-13.html'))[1];
-  assert.match(lesson, /id="final-project"><h2>Final project: design your own network<\/h2>/u); assert.ok(lesson.includes('href="/networking/final-project"'));
+  assert.match(lesson, /<h1>Capstone: design your own network<\/h1>/u); assert.match(lesson, /id="final-project"><h2>The capstone · Final project: design your own network<\/h2>/u); assert.match(lesson, /<h2>Warm-up · Opening day at the tech fair: student handout<\/h2>/u); assert.ok(lesson.indexOf('id="student-handout"') < lesson.indexOf('id="final-project"')); assert.ok(lesson.includes('href="/networking/final-project"'));
   for (const line of [...all(model.SIM_PROJECT_BANDS), ...PROJECT_SESSIONS.map(([name]) => name), ...PROJECT_HAND_IN]) assert.ok(lesson.includes(line.replace(/&/gu, '&amp;')), line);
   assert.ok(lesson.includes('Opening day at the tech fair') && lesson.includes('The four stations'), 'the opening-day lesson is still there');
 });

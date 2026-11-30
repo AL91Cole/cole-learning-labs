@@ -39,7 +39,7 @@ const publicStubs=Object.freeze({
     renderCodingStudio:unavailable,mountCodingStudio:emptyMount
   },
   'network-studio.js':{
-    networkStudioPacketPlan:'()=>[]',networkStudioWirePath:'()=>""',renderNetworkStudio:unavailable,mountNetworkStudio:emptyMount
+    networkStudioPacketPlan:'()=>[]',networkStudioWirePath:'()=>""',renderNetworkStudio:unavailable,mountNetworkStudio:emptyMount,renderNetworkStudioBuilder:'()=>""'
   },
   // network-studio-model.js is delivered whole: the free Packet Simulator traces Network Studio layouts.
   'capstone.js':{

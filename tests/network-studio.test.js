@@ -58,3 +58,12 @@ test('Network Studio lists more messages with their own controls, results and ro
   assert.match(html, /data-ns-more="t2"><div class="ns-result-heading"><h3>Message 3: not chosen yet<\/h3><span class="ns-result-badge">Choose two devices/u);
   assert.match(html, /data-ns-promote="t2" data-ns-key="t2-promote" disabled/u); assert.match(html, /aria-label="Remove message 2">Remove/u);
 });
+
+test('the Studio canvas can be mounted as a builder: no test controls, no animation, and it redraws on request', async () => {
+  const {renderNetworkStudioBuilder, renderNetworkStudio} = await import('../src/network-studio.js');
+  const {initialNetworkStudioState} = await import('../src/network-studio-model.js');
+  const builder = renderNetworkStudioBuilder(initialNetworkStudioState()), full = renderNetworkStudio(initialNetworkStudioState());
+  for (const part of ['class="network-studio ns-builder"', 'data-ns-add="pc"', 'data-ns-canvas', 'data-ns-power="d1"', 'data-ns-move="up"']) assert.ok(builder.includes(part), part);
+  for (const absent of ['data-ns-run', 'data-ns-replay', 'data-ns-endpoint', 'data-ns-add-test', 'Live connection check', 'data-ns-reset', '<h1>']) assert.equal(builder.includes(absent), false, absent);
+  for (const part of ['data-ns-run', 'data-ns-endpoint="source"', 'Live connection check', 'data-ns-reset="blank"', 'data-ns-add-test', '<h1>Network studio</h1>']) assert.ok(full.includes(part), 'the Studio page is unchanged: ' + part);
+});

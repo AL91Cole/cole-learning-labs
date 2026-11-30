@@ -309,7 +309,7 @@ export function simProjectChecks(layoutState, sim) {
 /** The project as plain text for a teacher: the build, the addresses, the last run, the checklist and the writing. */
 export function simProjectReport(layoutState, sim) {
   const {layout, net, table} = simAddressing(layoutState, sim.net), project = normalizeSimProject(sim.project), name = id => layout.devices.find(device => device.id === id)?.label || 'not chosen', checks = simProjectChecks(layout, sim);
-  const lines = ['COLE LEARNING LABS — FINAL PROJECT REPORT', 'Networking pathway · Design your own network', (SIM_PROJECT_BANDS.find(([id]) => id === project.band) || SIM_PROJECT_BANDS[0])[1], '', 'TITLE', project.title || '(not written yet)', '', 'WHAT MY NETWORK IS FOR', project.purpose || '(not written yet)', '', 'DEVICES'];
+  const lines = ['COLE LEARNING LABS — CAPSTONE PROJECT REPORT', 'Networking pathway capstone · Design your own network', (SIM_PROJECT_BANDS.find(([id]) => id === project.band) || SIM_PROJECT_BANDS[0])[1], '', 'TITLE', project.title || '(not written yet)', '', 'WHAT MY NETWORK IS FOR', project.purpose || '(not written yet)', '', 'DEVICES'];
   for (const device of layout.devices) {const entry = table.get(device.id); lines.push('- ' + device.label + ' (' + device.type + (device.powered ? '' : ', powered off') + ')' + (entry?.interfaces ? ': ' + (entry.interfaces.map(item => item.ip + ' /' + item.prefix).join(', ') || 'no networks yet') : entry?.ip ? ': ' + entry.ip + ' /' + entry.prefix + (entry.gateway ? ', gateway ' + entry.gateway : '') : ''));}
   if (!layout.devices.length) lines.push('(none yet)');
   lines.push('', 'CABLES AND WI-FI');
