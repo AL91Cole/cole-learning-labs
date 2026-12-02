@@ -34,10 +34,12 @@ export const CLOUD_DEFAULTS = Object.freeze({
   maxSeedBytes: 512 * 1024,
   setupTimeoutMs: 45000,
   shellUser: "1000:1000",
-  // Desktop view: a public image with a Lubuntu-style LXDE desktop, a VNC
-  // server and a WebSocket bridge on port 6081. Verified to start with all
-  // egress denied; the screen reaches the learner only through the controller.
-  desktopImageRef: "docker.io/dorowu/ubuntu-desktop-lxde-vnc:focal",
+  // Desktop view: the project's maintained Ubuntu 24.04 XFCE image
+  // (desktop/Dockerfile, published by .github/workflows/desktop-image.yml) with a
+  // VNC server and a WebSocket bridge on port 6081. A versioned tag, so a new
+  // build is adopted deliberately. The screen reaches the learner only through
+  // the controller.
+  desktopImageRef: "docker.io/al91cole/cole-learning-labs-desktop:noble-c5cb4ce4d84a",
   desktopSize: "small",
   desktopPort: 6081,
   desktopResolution: "1024x768",
@@ -542,6 +544,54 @@ export function buildCloudSandboxRequest(session, cloud, extra = {}) {
   };
 }
 
+/**
+ * Deletes a sandbox by name alone: for a machine an earlier run of the
+ * controller created and never confirmed deleted. Resolves once the provider
+ * reports it gone; throws `sandbox_cleanup_failed` otherwise, with no provider
+ * message or token in the error.
+ */
+export async function deleteCloudSandbox(name, cfg, deps = {}) {
+  const cloud = cfg.cloud;
+  if (!cloud || cloudConfigurationProblems(cloud).length) throw failure("cloud_not_configured");
+  if (typeof name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name)) throw failure("sandbox_cleanup_failed");
+  const fetchImpl = deps.fetch || globalThis.fetch,
+    tokens = tokenSourceFor(cloud, deps),
+    target = cloud.apiBase + "/sandboxes/" + encodeURIComponent(name);
+  const call = async (method, headers = {}, retryAuth = true) => {
+    const response = await fetchImpl(target, {
+      method,
+      headers: { Authorization: "Bearer " + (await tokens.token()), Accept: "application/json", ...headers },
+      redirect: "error",
+      signal: AbortSignal.timeout(CLOUD_DEFAULTS.requestTimeoutMs),
+    });
+    if (response.status === 401 && retryAuth) {
+      tokens.forget();
+      return call(method, headers, false);
+    }
+    return response;
+  };
+  let accepted = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const lookup = await call("GET");
+      if (lookup.status === 404) return;
+      if (lookup.ok && !accepted) {
+        const sandbox = await lookup.json().catch(() => null);
+        const etag = sandbox?.core?.etag || lookup.headers?.get?.("etag") || "";
+        const response = await call("DELETE", etag ? { "If-Match": etag } : {});
+        if ([200, 204, 404].includes(response.status)) return;
+        // A 202 only schedules removal; a later lookup must confirm it.
+        if (response.status === 202) accepted = true;
+        else if (![409, 412, 428, 429].includes(response.status) && response.status < 500) break;
+      } else if (!lookup.ok && lookup.status !== 429 && lookup.status < 500) break;
+    } catch {
+      // Transport failures get the same bounded retry.
+    }
+    if (attempt < 2) await sleep(500, deps.sleep);
+  }
+  throw failure("sandbox_cleanup_failed");
+}
+
 /** The `processes/{id}` resource name from a Process report, whatever prefix the endpoint adds. */
 export function processResourceName(proc) {
   if (typeof proc?.name === "string" && proc.name) {
@@ -786,6 +836,8 @@ export async function spawnCloudSandbox(session, cfg, deps = {}) {
     let sandbox = await created.json();
     if (typeof sandbox.name !== "string" || !sandbox.name) throw failure("container_start_failed", "no sandbox name", "no sandbox name");
     sandboxName = sandbox.name.replace(/^sandboxes\//, "");
+    // Recorded by the controller so a restart can remove a machine left behind.
+    session.machineCreated?.(sandboxName, "cloud");
     rememberEtag(sandbox, created);
     const deadline = now() + startTimeoutMs;
     for (;;) {

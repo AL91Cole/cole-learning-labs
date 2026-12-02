@@ -7,6 +7,7 @@ import {
   createTokenSource,
   buildCloudSandboxRequest,
   spawnCloudSandbox,
+  deleteCloudSandbox,
   CLOUD_SIZES,
   DEFAULT_START_COMMAND,
   trimTrailingSlashes,
@@ -485,4 +486,34 @@ test("the controller reports the cloud runtime and its limits when the backend i
   } finally {
     await service.close();
   }
+});
+
+test("a machine left by an earlier run is deleted by name and confirmed absent", async () => {
+  const cfg = { cloud: cloudConfiguration({ ...ENV }) };
+  const reply = (status, body = {}, headers = {}) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers });
+  const run = async (script) => {
+    const calls = [];
+    const fetch = async (url, init = {}) => {
+      calls.push((init.method || "GET") + " " + url.slice("https://connect.docker.com/sandboxes/v1".length) + (init.headers["If-Match"] ? " " + init.headers["If-Match"] : ""));
+      assert.equal(init.headers.Authorization, "Bearer t");
+      return script.shift()();
+    };
+    let outcome = "deleted";
+    try {
+      await deleteCloudSandbox("sbx-old", cfg, { fetch, tokenSource: { token: async () => "t", forget() {} }, sleep: async () => {} });
+    } catch (error) {
+      outcome = error.code || error.message;
+    }
+    return { calls, outcome };
+  };
+  const direct = await run([() => reply(200, { core: { etag: '"v4"' } }), () => reply(204)]);
+  assert.deepEqual(direct, { calls: ["GET /sandboxes/sbx-old", 'DELETE /sandboxes/sbx-old "v4"'], outcome: "deleted" });
+  assert.equal((await run([() => reply(404)])).outcome, "deleted", "already gone counts as deleted");
+  const scheduled = await run([() => reply(200, {}), () => reply(202), () => reply(200, {}), () => reply(404)]);
+  assert.equal(scheduled.outcome, "deleted", "a scheduled deletion is confirmed by a later lookup");
+  assert.equal(scheduled.calls.filter((c) => c.startsWith("DELETE")).length, 1, "the delete is not sent twice");
+  assert.equal((await run([() => reply(403)])).outcome, "sandbox_cleanup_failed");
+  const down = await run([() => reply(503), () => reply(503), () => reply(503)]);
+  assert.deepEqual([down.outcome, down.calls.length], ["sandbox_cleanup_failed", 3]);
+  await assert.rejects(deleteCloudSandbox("../other", cfg, { fetch: async () => assert.fail("no request for an invalid name") }), /sandbox_cleanup_failed/);
 });

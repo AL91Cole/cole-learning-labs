@@ -215,3 +215,102 @@ test("a Turnstile answer counts only when it is a fresh pass for this site and t
   assert.equal(calls.length, 0, "malformed tokens and an unset secret never call out");
   assert.equal(await verifyHumanToken("tok", cfg, { fetch: async () => { throw new Error("offline"); }, now: () => at }), false);
 });
+
+// A stand-in for the state file: what the last run saved is what the next run loads.
+const memoryState = (loaded = { day: "", ms: 0, machines: [] }) => {
+  const state = { persistent: true, loaded, saved: null, save(value) { state.saved = structuredClone(value); }, flush: async () => {} };
+  return state;
+};
+
+test("machine time used today survives a controller restart", async (t) => {
+  const first = memoryState();
+  const one = await fixture(t, { dailyMachineMs: 3600000, inactivityTimeoutMs: 3600000, maxLifetimeMs: 7200000 }, { state: first });
+  const a = await one.learner();
+  assert.equal((await a.start()).type, "session:ready");
+  one.advance(3000000); // 50 of 60 minutes
+  await one.service.reap();
+  assert.deepEqual([first.saved.day, first.saved.ms], ["2026-01-05", 3000000], "a running machine's time is saved, so a crash keeps it");
+  a.ws.close();
+  await delay(40);
+  assert.equal(first.saved.ms, 3000000);
+
+  const two = await fixture(t, { dailyMachineMs: 3600000, inactivityTimeoutMs: 3600000, maxLifetimeMs: 7200000 }, { state: memoryState(first.saved) });
+  const b = await two.learner();
+  assert.equal((await b.start()).type, "session:ready", "50 of 60 minutes were used before the restart");
+  two.advance(900000);
+  const c = await two.learner();
+  assert.equal((await c.start()).code, "daily_limit_reached", "the restart did not start the count again");
+
+  const nextDay = await fixture(t, { dailyMachineMs: 3600000 }, { state: memoryState({ day: "2026-01-04", ms: 3600000, machines: [] }) });
+  assert.equal((await (await nextDay.learner()).start()).type, "session:ready", "yesterday's saved time does not count today");
+});
+
+test("a machine left running by an earlier run is deleted before new machines start", async (t) => {
+  const state = memoryState({ day: "", ms: 0, machines: [{ name: "sbx-old", backend: "cloud" }] });
+  const attempts = [];
+  let reachable = false;
+  const f = await fixture(t, {}, {
+    state,
+    removeLeftover: async (machine) => { attempts.push(machine); if (!reachable) throw new Error("provider unreachable"); },
+  });
+  await delay(10);
+  assert.deepEqual(attempts, [{ name: "sbx-old", backend: "cloud" }]);
+  assert.ok(f.logs.includes("leftover_machines_found 1"));
+  const health = async () => { const r = await fetch("http://127.0.0.1:" + f.port + "/api/health"); return [r.status, (await r.json()).status]; };
+  assert.deepEqual(await health(), [503, "cleanup_blocked"]);
+  const a = await f.learner();
+  assert.equal((await a.start()).code, "sandbox_unavailable", "no new machine while the old one may still be running");
+  reachable = true;
+  await f.service.reap();
+  assert.equal(attempts.length, 2, "the reaper retries the deletion");
+  assert.deepEqual(await health(), [200, "enabled"]);
+  assert.deepEqual(state.saved.machines, [], "a confirmed deletion is removed from the saved list");
+  assert.equal((await a.start()).type, "session:ready");
+});
+
+test("a new machine is recorded until its deletion is confirmed", async (t) => {
+  const state = memoryState();
+  const f = await fixture(t, {}, {
+    state,
+    sandboxFactory: async (session) => {
+      session.machineCreated("sbx-7", "cloud");
+      return { desktop: null, onData() {}, onExit() {}, write() {}, resize() {}, history: async () => [], readFile: async () => null, destroy: async () => {} };
+    },
+  });
+  const a = await f.learner();
+  assert.equal((await a.start()).type, "session:ready");
+  assert.deepEqual(state.saved.machines, [{ name: "sbx-7", backend: "cloud" }]);
+  a.ws.close();
+  await delay(40);
+  assert.deepEqual(state.saved.machines, []);
+});
+
+test("a start that fails after the machine exists is confirmed deleted, and a running machine's record is never dropped", async (t) => {
+  const state = memoryState();
+  const confirmed = [];
+  let attempt = 0, gone = true;
+  const f = await fixture(t, { maxSessions: 4 }, {
+    state,
+    removeLeftover: async (machine) => { confirmed.push(machine.name); if (!gone) throw new Error("still there"); },
+    sandboxFactory: async (session) => {
+      const name = "sbx-" + ++attempt;
+      session.machineCreated(name, "cloud");
+      if (attempt > 1) throw new Error("seed failed");
+      return { desktop: null, onData() {}, onExit() {}, write() {}, resize() {}, history: async () => [], readFile: async () => null, destroy: async () => {} };
+    },
+  });
+  const running = await f.learner();
+  assert.equal((await running.start()).type, "session:ready");
+  const b = await f.learner();
+  assert.equal((await b.start()).type, "error");
+  assert.deepEqual(confirmed, ["sbx-2"], "the failed start's machine is checked");
+  assert.deepEqual(state.saved.machines, [{ name: "sbx-1", backend: "cloud" }], "only the running machine stays recorded");
+  gone = false;
+  assert.equal((await b.start()).type, "error");
+  assert.deepEqual(state.saved.machines.map((m) => m.name), ["sbx-1", "sbx-3"], "an unconfirmed deletion stays recorded");
+  assert.equal((await b.start()).code, "sandbox_unavailable", "and blocks further starts");
+  assert.equal(attempt, 3);
+  gone = true;
+  await f.service.reap();
+  assert.deepEqual(state.saved.machines, [{ name: "sbx-1", backend: "cloud" }]);
+});

@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { readdirSync, statSync } from "node:fs";
+import { createControllerState, validStateFile, MACHINE_NAME } from "./controller-state.js";
 import { WebSocketServer, WebSocket as UpstreamWebSocket } from "ws";
 import {
   cloudConfiguration,
@@ -17,7 +18,7 @@ import {
   validIpv4,
   validNetwork,
   DEFAULT_FILTER_DNS,
-  spawnCloudSandbox,
+  spawnCloudSandbox, deleteCloudSandbox,
   buildSeedScript,
   seedFromLabFiles,
   seedScriptFor,
@@ -118,6 +119,9 @@ export function configuration(env = process.env) {
     // Spending cap: total machine time started per UTC day, in hours. When it is
     // used up no new machine starts until the next day. 0 means no daily cap.
     dailyMachineMs: integer(env.DAILY_MACHINE_HOURS, 0, 0, 2000) * 3600000,
+    // Where the day's machine time and the names of undeleted machines are kept
+    // across restarts (an absolute path on a writable volume). Empty: memory only.
+    stateFile: validStateFile(env.CONTROLLER_STATE_FILE),
     // Bot check: with a Cloudflare Turnstile secret here, a machine starts only
     // for a browser that passed the site's Turnstile check. Empty: no check.
     turnstileSecret: validTurnstileSecret(env.TURNSTILE_SECRET_KEY) ? env.TURNSTILE_SECRET_KEY : "",
@@ -741,6 +745,7 @@ export async function spawnSandboxContainer(session, cfg = CONFIG, deps = {}) {
     const info = await docker(["info", "--format", "{{.OSType}}"]);
     if (info.stdout.trim() !== "linux") throw failure("linux_docker_required");
     await docker(["image", "inspect", cfg.sandboxImage]);
+    session.machineCreated?.(name, "docker");
     created = true;
     const result = await docker(
       buildDockerRunArgs(name, cfg.sandboxImage, cfg),
@@ -967,6 +972,7 @@ export async function spawnDesktopContainer(session, cfg = CONFIG, deps = {}) {
     const info = await docker(["info", "--format", "{{.OSType}}"]);
     if (info.stdout.trim() !== "linux") throw failure("linux_docker_required");
     await docker(["image", "inspect", cfg.desktopImage]);
+    session.machineCreated?.(name, "docker");
     created = true;
     const result = await docker(buildDockerDesktopRunArgs(name, cfg.desktopImage, cfg, desktop), 20000);
     if (!/^[a-f0-9]{12,64}$/.test(result.stdout.trim())) throw failure("container_start_failed");
@@ -1115,6 +1121,9 @@ const HEADERS = {
     // and its theme. Permit those CSS elements only; scripts remain same-origin.
     "default-src 'self'; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   "X-Content-Type-Options": "nosniff",
+  // The controller's own hostname is reached only over HTTPS; browsers ignore
+  // this header on a plain-HTTP loopback connection.
+  "Strict-Transport-Security": "max-age=31536000",
   "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store",
   "Permissions-Policy":
@@ -1220,6 +1229,18 @@ export function runtimeDescription(cfg = CONFIG) {
   };
 }
 
+/** Removes a host container by name; an absent container counts as removed. */
+export async function removeDockerMachine(name, { exec = execFileAsync } = {}) {
+  if (!/^cll-sandbox-[a-f0-9]{32}$/.test(name)) throw failure("sandbox_cleanup_failed");
+  try {
+    await exec("docker", ["rm", "-f", name], { timeout: 15000, maxBuffer: 65536, windowsHide: true, encoding: "utf8" });
+  } catch (error) {
+    const absent = ["Error response from daemon: No such container: ", "Error: No such container: "]
+      .some((prefix) => error?.stderr?.trim() === prefix + name);
+    if (!absent) throw failure("sandbox_cleanup_failed");
+  }
+}
+
 export function createSandboxOrchestrator(overrides = {}, deps = {}) {
   const cfg = { ...CONFIG, ...overrides },
     sessions = new Map(),
@@ -1239,9 +1260,13 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
     now = deps.now || Date.now,
     logFailure = deps.log || ((...parts) => console.error(...parts)),
     verifyHuman = deps.verifyHuman || ((token) => verifyHumanToken(token, cfg)),
-    // Machine time used today (UTC), for the daily spending cap. Kept in memory:
-    // a controller restart starts the count again.
-    usage = { day: "", ms: 0, announced: false };
+    // Machine time used today (UTC), for the daily spending cap, and the machines
+    // created and not yet confirmed deleted. With CONTROLLER_STATE_FILE both
+    // survive a restart; without it they are kept in memory only.
+    state = deps.state || createControllerState({ file: cfg.stateFile, log: logFailure }),
+    usage = { day: state.loaded.day, ms: state.loaded.ms, announced: false },
+    machines = new Map(state.loaded.machines.map((m) => [m.name, m.backend])),
+    cleanupNames = new WeakMap();
   const usageDay = () => {
     const day = new Date(now()).toISOString().slice(0, 10);
     if (usage.day !== day) { usage.day = day; usage.ms = 0; usage.announced = false; }
@@ -1251,6 +1276,20 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
     let total = usageDay().ms;
     for (const s of sessions.values()) total += now() - s.created;
     return total;
+  };
+  const persist = () => {
+    const day = usageDay().day;
+    state.save({ day, ms: machineTimeToday(), machines: [...machines].map(([name, backend]) => ({ name, backend })) });
+  };
+  const trackMachine = (name, backend) => {
+    if (typeof name !== "string" || !MACHINE_NAME.test(name) || machines.has(name)) return;
+    // A record is removed only when deletion is confirmed, never to make room:
+    // running machines and unconfirmed cleanups (which block new starts) bound the list.
+    machines.set(name, backend === "cloud" ? "cloud" : "docker");
+    persist();
+  };
+  const forgetMachine = (name) => {
+    if (name && machines.delete(name)) persist();
   };
   // Real work on the machine: restarts the idle clock and withdraws a warning.
   function touch(s) {
@@ -1269,6 +1308,7 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
     try {
       await cleanup();
       pendingCleanup.delete(cleanup);
+      forgetMachine(cleanupNames.get(cleanup));
     } catch {
       pendingCleanup.add(cleanup);
       // Keep student content, provider response bodies, credentials, and machine
@@ -1443,7 +1483,10 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
     if (!s || s.destroyed) return;
     s.destroyed = true;
     clearTimeout(s.verifyTimer);
-    if (sessions.delete(s.id)) usageDay().ms += Math.max(0, now() - s.created);
+    if (sessions.delete(s.id)) {
+      usageDay().ms += Math.max(0, now() - s.created);
+      persist();
+    }
     revoke(s);
     leaveRoom(s);
     s.desktopLink?.close();
@@ -1588,15 +1631,24 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
       outputAt: now(),
       outputBytes: 0,
       verifyAt: 0,
+      machineName: "",
+      // Called by the machine adapter as soon as the machine has a name.
+      machineCreated: (name, backend) => {
+        s.machineName = name;
+        trackMachine(name, backend);
+      },
     };
     try {
       s.sandbox = await sandboxFactory(s, cfg);
+      if (s.machineName) cleanupNames.set(s.sandbox.destroy, s.machineName);
       if (c.closed || stopping) {
         await s.sandbox.destroy();
+        forgetMachine(s.machineName);
         return;
       }
       if (code && !classrooms.has(code)) {
         await s.sandbox.destroy();
+        forgetMachine(s.machineName);
         throw failure("classroom_unavailable");
       }
       if (code) join(s, code, true);
@@ -1667,6 +1719,15 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
       if (c.session === s) c.session = null;
       s.destroyed = true;
       if (s.sandbox) await cleanMachine(s.sandbox.destroy);
+      else if (machines.has(s.machineName)) {
+        // The start failed after the machine had a name. Its adapter deletes what
+        // it created; confirm that here so the record is removed, or kept and
+        // retried (blocking new starts) if the machine is still there.
+        const name = s.machineName, backend = machines.get(name);
+        const confirm = () => removeLeftover({ name, backend });
+        cleanupNames.set(confirm, name);
+        await cleanMachine(confirm);
+      }
       else if (typeof error?.cleanup === "function") await cleanMachine(error.cleanup);
       throw failure("sandbox_unavailable");
     } finally {
@@ -2059,6 +2120,20 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
       )
         c.ws.close(1000, "Session expired");
     await Promise.allSettled([...expiring, ...retries.map(cleanMachine)]);
+    // Running machines count toward today's total; keep the saved figure current
+    // so a crash loses at most one reaper interval of it.
+    if (state.persistent && sessions.size) persist();
+  }
+  // Machines an earlier run created and never confirmed deleted (a crash, a
+  // restart during a class). Each is deleted now; until that is confirmed, new
+  // starts are refused and health reports cleanup_blocked, as for any failed cleanup.
+  const removeLeftover = deps.removeLeftover ||
+    ((machine) => machine.backend === "cloud" ? deleteCloudSandbox(machine.name, cfg, deps) : removeDockerMachine(machine.name, deps));
+  if (machines.size) logFailure("leftover_machines_found " + machines.size);
+  for (const [name, backend] of machines) {
+    const cleanup = () => removeLeftover({ name, backend });
+    cleanupNames.set(cleanup, name);
+    void cleanMachine(cleanup);
   }
   const reaper = setInterval(() => {
       void reap().catch(() => {});
@@ -2099,6 +2174,8 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
       );
       for (const link of [...desktopLinks]) link.close();
       for (const cleanup of [...pendingCleanup]) await cleanMachine(cleanup);
+      persist();
+      await state.flush();
       desktopServer.close();
       wsServer.close();
       server.closeAllConnections();
