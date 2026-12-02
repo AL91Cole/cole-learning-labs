@@ -426,7 +426,7 @@ repository's `deploy/.env.production`).
 | Idle shutdown | `IDLE_TIMEOUT_MINUTES` | 10 | A machine with no keyboard, mouse, clipboard or terminal input is deleted. An open tab, the screen refreshing and the page's automatic progress checks do not count as use. |
 | "Are you still working?" | `IDLE_WARNING_SECONDS` | 120 | That long before the idle shutdown the lab page shows a prompt with a countdown. **I'm still working**, or any input on the machine, keeps it; no answer deletes it. |
 | Time limit | `MAX_SESSION_MINUTES` | 60 | Every machine is deleted at this age, in use or not. |
-| Machines at once | `MAX_SESSIONS` | 24 | Further starts answer "every lab machine is in use". |
+| Machines at once | `MAX_SESSIONS` | 40 | Further starts answer "every lab machine is in use". |
 | Daily spending cap | `DAILY_MACHINE_HOURS` | 0 (off); 80 in the production compose file | Once that much machine time has been used in a UTC day, no new machine starts until the next day. Running machines finish under their own limits, so the overshoot is at most `MAX_SESSIONS` × `MAX_SESSION_MINUTES`. With `CONTROLLER_STATE_FILE` (set by the compose file) the count is saved and survives a restart; without it the count is kept in memory and starts again. |
 
 | After a restart | `CONTROLLER_STATE_FILE` | empty (memory only); `/state/controller-state.json` in the compose file | The controller records the name of each machine it creates until deletion is confirmed. At start it deletes any machine an earlier run left behind (a crash, a restart during a class). Until that is confirmed, new starts are refused and health reports `cleanup_blocked`. The file holds a date, a number and machine names: no learner content, credentials or addresses. |
@@ -438,7 +438,7 @@ controller.
 
 Worst case per day is `DAILY_MACHINE_HOURS` × the hourly price: 80 hours of
 small desktops (about $0.14/h) is about $11. Without the cap and the bot
-check, 24 machines kept busy by a script for 24 hours would be about $80 a
+check, 40 machines kept busy by a script for 24 hours would be about $134 a
 day.
 
 The site learns from `/terminal/api/health` (`"humanCheck": true`) that a
