@@ -1,5 +1,5 @@
 # Reviewed upstream image digests. Refresh deliberately with dependency checks.
-FROM docker:29-cli@sha256:6fae2214c3121a28d5aa639d09032f61310b7c9c75ffbad1025f261a1b621800 AS dockercli
+FROM docker:29-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS dockercli
 # Build stage: node-pty is a native dependency, so its reviewed install/build
 # scripts need a compiler. The compiler stays in this stage.
 FROM node:24-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS build
