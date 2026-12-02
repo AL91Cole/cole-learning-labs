@@ -71,14 +71,14 @@ test("the limits are settings with safe bounds", () => {
   assert.equal(defaults.inactivityTimeoutMs, 10 * 60000);
   assert.equal(defaults.idleWarningMs, 120000);
   assert.equal(defaults.maxLifetimeMs, 60 * 60000);
-  assert.equal(defaults.maxSessions, 24);
+  assert.equal(defaults.maxSessions, 40);
   assert.equal(defaults.dailyMachineMs, 0, "no daily cap unless one is set");
   assert.equal(defaults.turnstileSecret, "");
   const set = configuration({ IDLE_TIMEOUT_MINUTES: "15", IDLE_WARNING_SECONDS: "60", MAX_SESSION_MINUTES: "45", MAX_SESSIONS: "6", DAILY_MACHINE_HOURS: "20", TURNSTILE_SECRET_KEY: "0x4AAAAAAA" + "b".repeat(24) });
   assert.deepEqual([set.inactivityTimeoutMs, set.idleWarningMs, set.maxLifetimeMs, set.maxSessions, set.dailyMachineMs], [900000, 60000, 2700000, 6, 72000000]);
   assert.ok(set.turnstileSecret);
   const wild = configuration({ IDLE_TIMEOUT_MINUTES: "9999", MAX_SESSIONS: "500", MAX_SESSION_MINUTES: "0", DAILY_MACHINE_HOURS: "-1", TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA" });
-  assert.deepEqual([wild.inactivityTimeoutMs, wild.maxSessions, wild.maxLifetimeMs, wild.dailyMachineMs], [600000, 24, 3600000, 0], "out-of-range values fall back to the defaults");
+  assert.deepEqual([wild.inactivityTimeoutMs, wild.maxSessions, wild.maxLifetimeMs, wild.dailyMachineMs], [600000, 40, 3600000, 0], "out-of-range values fall back to the defaults");
   assert.equal(wild.turnstileSecret, "", "Cloudflare's always-pass test secret is refused");
 });
 

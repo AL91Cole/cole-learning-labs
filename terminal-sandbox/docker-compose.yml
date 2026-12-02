@@ -44,7 +44,7 @@ services:
       LAB_FILTER_DNS: ${LAB_FILTER_DNS:-}
       # Cost and abuse guards (docs/REAL-MACHINE-LABS.md). A Turnstile secret turns the bot check on.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
-      DAILY_MACHINE_HOURS: ${DAILY_MACHINE_HOURS:-80}
+      DAILY_MACHINE_HOURS: ${DAILY_MACHINE_HOURS:-160}
       # The day's machine time and undeleted machine names, kept across restarts.
       CONTROLLER_STATE_FILE: /state/controller-state.json
     group_add:

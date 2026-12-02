@@ -128,19 +128,19 @@ export function configuration(env = process.env) {
     reaperIntervalMs: 10000,
     wsHeartbeatIntervalMs: 30000,
     authTimeoutMs: 5000,
-    maxConnections: 48,
+    maxConnections: 80,
     // This is a shared ingress budget when the peer is a reverse proxy, not
     // a per-student identity. Allow a class start plus bounded reconnects.
     maxUpgradesPerPeerMinute: integer(
       env.MAX_UPGRADES_PER_PEER_MINUTE,
-      120,
+      200,
       30,
       600,
     ),
     // Machines running at once, across every learner.
-    maxSessions: integer(env.MAX_SESSIONS, 24, 1, 24),
+    maxSessions: integer(env.MAX_SESSIONS, 40, 1, 40),
     maxClassrooms: 8,
-    maxStudentsPerClass: 24,
+    maxStudentsPerClass: 40,
     maxSnapshotBytes: 65536,
     snapshotMinIntervalMs: 5000,
     maxMessageBytes: 100000,
