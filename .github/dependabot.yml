@@ -8,6 +8,10 @@ updates:
       time: '09:00'
       timezone: America/New_York
     open-pull-requests-limit: 5
+    # Wait a few days before proposing a new release, so a compromised or broken
+    # publish is usually withdrawn first. Security updates are not delayed.
+    cooldown:
+      default-days: 5
     # Build-only parsers and bundlers do not run in the student browser.
   - package-ecosystem: github-actions
     directory: /
@@ -30,6 +34,10 @@ updates:
       time: '09:00'
       timezone: America/New_York
     open-pull-requests-limit: 5
+    # Wait a few days before proposing a new release, so a compromised or broken
+    # publish is usually withdrawn first. Security updates are not delayed.
+    cooldown:
+      default-days: 5
     # Optional terminal-service updates require review and passing checks.
     # Nothing auto-merges.
   - package-ecosystem: npm
@@ -40,5 +48,27 @@ updates:
       time: '09:00'
       timezone: America/New_York
     open-pull-requests-limit: 5
+    # Wait a few days before proposing a new release, so a compromised or broken
+    # publish is usually withdrawn first. Security updates are not delayed.
+    cooldown:
+      default-days: 5
     # Adult membership dependencies have separate checks and no deployment job.
     # Nothing auto-merges or enables billing.
+  # The controller, learner and desktop images are pinned by digest; without
+  # these entries a pinned base image is never refreshed.
+  - package-ecosystem: docker
+    directory: /terminal-sandbox
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: America/New_York
+    open-pull-requests-limit: 3
+  - package-ecosystem: docker
+    directory: /terminal-sandbox/desktop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: America/New_York
+    open-pull-requests-limit: 3

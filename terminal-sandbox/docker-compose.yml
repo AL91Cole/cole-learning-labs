@@ -33,7 +33,7 @@ services:
       SANDBOX_SEED_DIRS: ${SANDBOX_SEED_DIRS:-/app/sandbox-seed}
       SANDBOX_SIZE: ${SANDBOX_SIZE:-micro}
       SANDBOX_VIEW: ${SANDBOX_VIEW:-desktop}
-      DESKTOP_IMAGE_REF: ${DESKTOP_IMAGE_REF:-docker.io/dorowu/ubuntu-desktop-lxde-vnc:focal}
+      DESKTOP_IMAGE_REF: ${DESKTOP_IMAGE_REF:-docker.io/al91cole/cole-learning-labs-desktop:noble-c5cb4ce4d84a}
       # Host-container desktops (SANDBOX_BACKEND=docker, SANDBOX_VIEW=desktop): build from desktop/Dockerfile.
       DESKTOP_IMAGE: ${DESKTOP_IMAGE:-cole-learning-labs/desktop:noble}
       DESKTOP_SIZE: ${DESKTOP_SIZE:-small}
@@ -42,10 +42,16 @@ services:
       # Test Docker Cloud first: node scripts/check-online-labs.mjs (see docs/REAL-MACHINE-LABS.md).
       LAB_INTERNET: ${LAB_INTERNET:-off}
       LAB_FILTER_DNS: ${LAB_FILTER_DNS:-}
+      # Cost and abuse guards (docs/REAL-MACHINE-LABS.md). A Turnstile secret turns the bot check on.
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      DAILY_MACHINE_HOURS: ${DAILY_MACHINE_HOURS:-80}
+      # The day's machine time and undeleted machine names, kept across restarts.
+      CONTROLLER_STATE_FILE: /state/controller-state.json
     group_add:
       - ${DOCKER_SOCKET_GID:?set the host Docker socket group ID}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - controller-state:/state
     read_only: true
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=32m
@@ -54,3 +60,6 @@ services:
     pids_limit: 128
     mem_limit: 768m
     cpus: 1
+volumes:
+  # Holds one small file with no learner content. Owned by the controller's user.
+  controller-state:

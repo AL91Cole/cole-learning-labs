@@ -21,7 +21,7 @@ const response = (status, body, headers = {}) => ({
 test("the desktop view is the default and uses the desktop image at the small size", () => {
   const cloud = cloudConfiguration({ ...ENV });
   assert.equal(cloud.view, "desktop");
-  assert.equal(cloud.desktopImageRef, "docker.io/dorowu/ubuntu-desktop-lxde-vnc:focal");
+  assert.equal(cloud.desktopImageRef, "docker.io/al91cole/cole-learning-labs-desktop:noble-c5cb4ce4d84a");
   assert.equal(cloud.desktopSize, "small");
   assert.equal(cloud.desktopResolution, "1024x768");
   assert.deepEqual(cloudConfigurationProblems(cloud), []);
@@ -109,7 +109,7 @@ test("a desktop session creates the machine, seeds the lab, publishes the screen
   assert.match(sandbox.desktop.password, /^[A-Za-z0-9]{8}$/);
   assert.deepEqual([sandbox.desktop.width, sandbox.desktop.height], [1024, 768]);
   const create = calls.find((c) => c.method === "POST" && c.url.endsWith("/sandboxes"));
-  assert.equal(create.body.imageRef, "docker.io/dorowu/ubuntu-desktop-lxde-vnc:focal");
+  assert.equal(create.body.imageRef, "docker.io/al91cole/cole-learning-labs-desktop:noble-c5cb4ce4d84a");
   assert.ok(create.body.startupExecution.rawImage.start.argv[2].includes("VNC_PASSWORD=" + sandbox.desktop.password));
   const setup = calls.find((c) => c.method === "POST" && c.url.endsWith("/v1/processes"));
   assert.match(setup.body.cmd[2], /until id -u learner/);

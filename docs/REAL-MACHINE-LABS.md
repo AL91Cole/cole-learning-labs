@@ -275,6 +275,8 @@ another registry, and a refused start is logged with its HTTP status and
 Docker's error code, for example
 `Machine start failed for LNX-101: container_start_failed (HTTP 400 invalidArgument)`.
 
+The repository default for `DESKTOP_IMAGE_REF` is now this image at a versioned tag (`noble-c5cb4ce4d84a`), so a deployment that sets nothing no longer starts the retired Ubuntu 20.04 image. A deployment that sets `DESKTOP_IMAGE_REF` keeps its own value.
+
 **Switching production to the new image** (not done by this change):
 
 1. One-time: at hub.docker.com, Account settings, Personal access tokens,
@@ -425,7 +427,14 @@ repository's `deploy/.env.production`).
 | "Are you still working?" | `IDLE_WARNING_SECONDS` | 120 | That long before the idle shutdown the lab page shows a prompt with a countdown. **I'm still working**, or any input on the machine, keeps it; no answer deletes it. |
 | Time limit | `MAX_SESSION_MINUTES` | 60 | Every machine is deleted at this age, in use or not. |
 | Machines at once | `MAX_SESSIONS` | 24 | Further starts answer "every lab machine is in use". |
-| Daily spending cap | `DAILY_MACHINE_HOURS` | 0 (off); 80 in the production compose file | Once that much machine time has been used in a UTC day, no new machine starts until the next day. Running machines finish under their own limits, so the overshoot is at most `MAX_SESSIONS` × `MAX_SESSION_MINUTES`. The count is kept in memory and starts again if the controller restarts. |
+| Daily spending cap | `DAILY_MACHINE_HOURS` | 0 (off); 80 in the production compose file | Once that much machine time has been used in a UTC day, no new machine starts until the next day. Running machines finish under their own limits, so the overshoot is at most `MAX_SESSIONS` × `MAX_SESSION_MINUTES`. With `CONTROLLER_STATE_FILE` (set by the compose file) the count is saved and survives a restart; without it the count is kept in memory and starts again. |
+
+| After a restart | `CONTROLLER_STATE_FILE` | empty (memory only); `/state/controller-state.json` in the compose file | The controller records the name of each machine it creates until deletion is confirmed. At start it deletes any machine an earlier run left behind (a crash, a restart during a class). Until that is confirmed, new starts are refused and health reports `cleanup_blocked`. The file holds a date, a number and machine names: no learner content, credentials or addresses. |
+
+If a leftover machine can never be deleted (for example it was removed by hand
+and the provider now answers with an error other than "not found"), delete it in
+the Docker dashboard, remove the state file from the volume and restart the
+controller.
 
 Worst case per day is `DAILY_MACHINE_HOURS` × the hourly price: 80 hours of
 small desktops (about $0.14/h) is about $11. Without the cap and the bot
