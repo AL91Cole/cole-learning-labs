@@ -284,3 +284,33 @@ test("a new machine is recorded until its deletion is confirmed", async (t) => {
   await delay(40);
   assert.deepEqual(state.saved.machines, []);
 });
+
+test("a start that fails after the machine exists is confirmed deleted, and a running machine's record is never dropped", async (t) => {
+  const state = memoryState();
+  const confirmed = [];
+  let attempt = 0, gone = true;
+  const f = await fixture(t, { maxSessions: 4 }, {
+    state,
+    removeLeftover: async (machine) => { confirmed.push(machine.name); if (!gone) throw new Error("still there"); },
+    sandboxFactory: async (session) => {
+      const name = "sbx-" + ++attempt;
+      session.machineCreated(name, "cloud");
+      if (attempt > 1) throw new Error("seed failed");
+      return { desktop: null, onData() {}, onExit() {}, write() {}, resize() {}, history: async () => [], readFile: async () => null, destroy: async () => {} };
+    },
+  });
+  const running = await f.learner();
+  assert.equal((await running.start()).type, "session:ready");
+  const b = await f.learner();
+  assert.equal((await b.start()).type, "error");
+  assert.deepEqual(confirmed, ["sbx-2"], "the failed start's machine is checked");
+  assert.deepEqual(state.saved.machines, [{ name: "sbx-1", backend: "cloud" }], "only the running machine stays recorded");
+  gone = false;
+  assert.equal((await b.start()).type, "error");
+  assert.deepEqual(state.saved.machines.map((m) => m.name), ["sbx-1", "sbx-3"], "an unconfirmed deletion stays recorded");
+  assert.equal((await b.start()).code, "sandbox_unavailable", "and blocks further starts");
+  assert.equal(attempt, 3);
+  gone = true;
+  await f.service.reap();
+  assert.deepEqual(state.saved.machines, [{ name: "sbx-1", backend: "cloud" }]);
+});

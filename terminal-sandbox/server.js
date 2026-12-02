@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { readdirSync, statSync } from "node:fs";
-import { createControllerState, validStateFile, MACHINE_NAME, MAX_TRACKED_MACHINES } from "./controller-state.js";
+import { createControllerState, validStateFile, MACHINE_NAME } from "./controller-state.js";
 import { WebSocketServer, WebSocket as UpstreamWebSocket } from "ws";
 import {
   cloudConfiguration,
@@ -1283,10 +1283,9 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
   };
   const trackMachine = (name, backend) => {
     if (typeof name !== "string" || !MACHINE_NAME.test(name) || machines.has(name)) return;
+    // A record is removed only when deletion is confirmed, never to make room:
+    // running machines and unconfirmed cleanups (which block new starts) bound the list.
     machines.set(name, backend === "cloud" ? "cloud" : "docker");
-    // A start that fails part-way is deleted by its adapter and stays listed
-    // until a restart rechecks it; keep that list bounded.
-    while (machines.size > MAX_TRACKED_MACHINES) machines.delete(machines.keys().next().value);
     persist();
   };
   const forgetMachine = (name) => {
@@ -1720,6 +1719,15 @@ export function createSandboxOrchestrator(overrides = {}, deps = {}) {
       if (c.session === s) c.session = null;
       s.destroyed = true;
       if (s.sandbox) await cleanMachine(s.sandbox.destroy);
+      else if (machines.has(s.machineName)) {
+        // The start failed after the machine had a name. Its adapter deletes what
+        // it created; confirm that here so the record is removed, or kept and
+        // retried (blocking new starts) if the machine is still there.
+        const name = s.machineName, backend = machines.get(name);
+        const confirm = () => removeLeftover({ name, backend });
+        cleanupNames.set(confirm, name);
+        await cleanMachine(confirm);
+      }
       else if (typeof error?.cleanup === "function") await cleanMachine(error.cleanup);
       throw failure("sandbox_unavailable");
     } finally {
