@@ -21,7 +21,7 @@
 #   --network host --build-arg APT_PROXY=http://127.0.0.1:PORT --secret id=apt_ca,src=/path/to/ca.crt
 # The proxy settings and certificate are used during the build only and are not
 # kept in the image.
-FROM ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # The package this image is published as belongs to this repository. The label
 # connects them, which is what lets the repository's workflow push new versions.
